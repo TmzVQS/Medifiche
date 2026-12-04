@@ -1,0 +1,340 @@
+package app.medifiche.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import app.medifiche.data.Alert
+import app.medifiche.data.DoseSlot
+import app.medifiche.data.EntryKind
+import app.medifiche.data.Fmt
+import app.medifiche.data.Intake
+import app.medifiche.data.IntakeStatus
+import app.medifiche.data.Person
+import app.medifiche.data.Treatment
+import app.medifiche.data.Visit
+import app.medifiche.reminders.Reminders
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+private data class HomeData(
+    val persons: List<Person>,
+    val slots: List<DoseSlot>,
+    val asNeeded: List<Pair<Treatment, List<Intake>>>,
+    val alerts: List<Alert>,
+    val nextVisit: Visit?,
+)
+
+@Composable
+fun HomeScreen(padding: PaddingValues) {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val c = Palette.colors
+    val context = LocalContext.current
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    val data by load(day) {
+        val persons = db.persons()
+        HomeData(
+            persons, repo.slots(day, null),
+            db.treatments(withArchived = false).filter { it.asNeeded && it.activeOn(day) }.let { list ->
+                val taken = repo.asNeededTaken(day, null)
+                list.map { t -> t to taken.filter { it.treatmentId == t.id } }
+            },
+            if (day == LocalDate.now()) repo.alerts().filter { !it.key.startsWith("rdv:") } else emptyList(),
+            db.visits().filter { !it.done && it.date != null && !it.date.isBefore(LocalDateTime.now().minusHours(2)) }.minByOrNull { it.date!! },
+        )
+    }
+    var notifAsked by remember { mutableStateOf(Reminders.canNotify(context)) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifAsked = true }
+    var slotMenu by remember { mutableStateOf<DoseSlot?>(null) }
+    val d = data ?: return
+    val many = d.persons.size > 1
+    val me = app.repo.current()
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            ScreenTitle(if (day == LocalDate.now()) "Aujourd'hui" else Fmt.dayLong(day), if (day == LocalDate.now()) Fmt.dayLong(day) else Fmt.ago(day)) {
+                IconButton({ day = day.minusDays(1) }) { Icon(Icons.Default.ChevronLeft, "Jour précédent", tint = c.textSecondary) }
+                IconButton({ day = day.plusDays(1) }, enabled = day.isBefore(LocalDate.now().plusDays(7))) { Icon(Icons.Default.ChevronRight, "Jour suivant", tint = c.textSecondary) }
+                IconButton({ nav.push(Route.Settings) }) { Icon(Icons.Default.Settings, "Réglages", tint = c.text) }
+            }
+        }
+
+        if (!notifAsked && Build.VERSION.SDK_INT >= 33) item {
+            MvCard(color = c.accent.copy(alpha = 0.12f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.NotificationsActive, null, tint = c.accent)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Autoriser les rappels", style = MaterialTheme.typography.titleMedium, color = c.text)
+                        Text("Pour être prévenu à l'heure de chaque prise, quand une boîte se termine ou qu'un médicament se périme.",
+                            style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton("Autoriser", { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) })
+            }
+        }
+
+        // ---- Actions rapides
+        item {
+            val pid = me?.id ?: 0L
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionTile("Symptôme", Icons.AutoMirrored.Filled.EventNote, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.SYMPTOM))) }
+                ActionTile("Mesure", Icons.Default.MonitorHeart, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.MEASURE))) }
+                ActionTile("Rendez-vous", Icons.Default.MedicalServices, Modifier.weight(1f)) {
+                    nav.push(Route.VisitEdit(VisitDraft.new(pid, me?.doctorName.orEmpty())))
+                }
+                ActionTile("Scanner", Icons.Default.QrCodeScanner, Modifier.weight(1f)) {
+                    nav.push(Route.Scan { code -> nav.replace(Route.DrugInfo("", code)) })
+                }
+            }
+        }
+
+        // ---- Prises du jour
+        item {
+            SectionTitle("Prises prévues", trailing = {
+                if (d.slots.isNotEmpty()) {
+                    val done = d.slots.count { it.intake != null }
+                    Text("$done / ${d.slots.size}", style = MaterialTheme.typography.labelMedium, color = if (done == d.slots.size) c.good else c.textSecondary)
+                }
+            })
+        }
+        if (d.slots.isEmpty()) item {
+            MvCard {
+                EmptyHint("Aucune prise prévue", "Ajoutez un traitement (en scannant la boîte, c'est le plus rapide) pour recevoir les rappels et suivre le stock.", Icons.Default.Medication)
+                PrimaryButton("Ajouter un traitement", { nav.tab = Tab.MEDS; startAddTreatment(nav, me?.id ?: 0L) })
+            }
+        } else {
+            val groups = d.slots.groupBy { it.at.toLocalTime() }
+            groups.forEach { (time, list) ->
+                item {
+                    MvCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Schedule, null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(Fmt.time(time), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
+                            if (list.size > 1 && list.any { it.intake == null }) TextButton({
+                                for (s in list.filter { it.intake == null }) record(app, s, IntakeStatus.TAKEN, context)
+                            }) { Text("Tout pris", color = c.accent) }
+                        }
+                        list.forEach { s -> SlotRow(s, if (many) d.persons.firstOrNull { it.id == s.treatment.personId } else null, onMenu = { slotMenu = s }) {
+                            if (s.intake == null) record(app, s, IntakeStatus.TAKEN, context) else slotMenu = s
+                        } }
+                    }
+                }
+            }
+        }
+
+        if (d.asNeeded.isNotEmpty()) {
+            item { SectionTitle("Si besoin") }
+            item {
+                MvCard {
+                    d.asNeeded.forEach { (t, taken) ->
+                        val p = if (many) d.persons.firstOrNull { it.id == t.personId } else null
+                        val count = taken.size
+                        val over = t.maxPerDay > 0 && count >= t.maxPerDay
+                        RowItem(
+                            t.name + (p?.let { " · ${it.name}" } ?: ""),
+                            buildString {
+                                append(if (count == 0) "Pas pris aujourd'hui" else "Pris $count fois (dernière à ${Fmt.time(java.time.Instant.ofEpochMilli(taken.maxOf { it.time }).atZone(ZoneId.systemDefault()).toLocalTime())})")
+                                if (t.maxPerDay > 0) append(" · maximum ${t.maxPerDay} par jour")
+                            },
+                            Icons.Default.Medication, if (over) c.bad else null,
+                            trailing = {
+                                TextButton({
+                                    app.repo.write { record(Intake(treatmentId = t.id, personId = t.personId, planned = 0, time = nowOn(day), status = IntakeStatus.TAKEN, qty = t.doses.firstOrNull()?.qty ?: 1.0)) }
+                                    nav.toast = "${t.name} : prise notée"
+                                }) { Text("J'en prends", color = c.accent) }
+                            },
+                            onClick = { nav.push(Route.TreatmentView(t.id)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Alertes
+        if (d.alerts.isNotEmpty()) {
+            item { SectionTitle("À surveiller") }
+            item { MvCard { d.alerts.forEach { AlertRow(it) } } }
+        }
+
+        d.nextVisit?.let { v ->
+            item {
+                val p = d.persons.firstOrNull { it.id == v.personId }
+                MvCard(onClick = { nav.push(Route.VisitView(v.id)) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.MedicalServices, null, tint = c.accent)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Prochain rendez-vous" + if (many && p != null) " · ${p.name}" else "", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                            Text(v.date?.let { Fmt.dateTime(it) } ?: "", style = MaterialTheme.typography.titleMedium, color = c.text)
+                            Text(listOf(v.doctor, v.specialty).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { v.reason }, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        Text("Fiche", color = c.accent, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle("Raccourcis") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionTile("Armoire à pharmacie", Icons.Default.Inventory2, Modifier.weight(1f)) { nav.push(Route.Pharmacy) }
+                ActionTile("Fiche d'urgence", Icons.Default.WarningAmber, Modifier.weight(1f), tint = c.bad) { nav.push(Route.Emergency) }
+                ActionTile("Vaccins", Icons.Default.Vaccines, Modifier.weight(1f)) { nav.push(Route.Vaccines) }
+            }
+        }
+    }
+
+    slotMenu?.let { s -> SlotDialog(s, day) { slotMenu = null } }
+}
+
+/** Heure de la prise notée : maintenant, ou midi si l'on note pour un autre jour. */
+private fun nowOn(day: LocalDate): Long =
+    if (day == LocalDate.now()) System.currentTimeMillis() else day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+fun record(app: app.medifiche.MedificheApp, s: DoseSlot, status: IntakeStatus, context: android.content.Context, time: Long = System.currentTimeMillis()) {
+    app.repo.write { record(Intake(treatmentId = s.treatment.id, personId = s.treatment.personId, planned = s.plannedMs, time = time, status = status, qty = s.dose.qty)) }
+    Reminders.dismiss(context, s.treatment.id, s.plannedMs)
+}
+
+@Composable
+private fun SlotRow(s: DoseSlot, person: Person?, onMenu: () -> Unit, onCheck: () -> Unit) {
+    val c = Palette.colors
+    val taken = s.intake?.status == IntakeStatus.TAKEN
+    val skipped = s.intake?.status == IntakeStatus.SKIPPED
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onMenu).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (person != null) { Avatar(person, 28); Spacer(Modifier.width(10.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(s.treatment.name, style = MaterialTheme.typography.bodyLarge, color = if (skipped) c.textSecondary else c.text,
+                textDecoration = if (skipped) TextDecoration.LineThrough else null, fontWeight = FontWeight.Medium)
+            val sub = when {
+                taken -> "Pris à ${Fmt.time(java.time.Instant.ofEpochMilli(s.intake!!.time).atZone(ZoneId.systemDefault()).toLocalTime())}"
+                skipped -> "Sauté"
+                s.late -> "${Fmt.units(s.dose.qty, s.treatment.unit)} · pas encore noté"
+                else -> Fmt.units(s.dose.qty, s.treatment.unit)
+            }
+            Text(if (taken || skipped) "${Fmt.units(s.dose.qty, s.treatment.unit)} · $sub" else sub, style = MaterialTheme.typography.bodySmall,
+                color = if (s.late) c.warn else c.textSecondary)
+        }
+        if (skipped) Icon(Icons.Default.Block, "Sauté", tint = c.textSecondary, modifier = Modifier.padding(8.dp))
+        else CheckCircle(taken, c.good, onCheck)
+    }
+}
+
+@Composable
+private fun SlotDialog(s: DoseSlot, day: LocalDate, onClose: () -> Unit) {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    var pickTime by remember { mutableStateOf(false) }
+    var time by remember { mutableStateOf(s.at.toLocalTime()) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(s.treatment.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${Fmt.units(s.dose.qty, s.treatment.unit)} prévu à ${Fmt.time(s.at.toLocalTime())}")
+                if (pickTime) TimeField("Pris à", time, { time = it })
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (s.intake != null) TextButton({
+                    app.repo.write { undoIntake(s.intake.id) }; onClose()
+                }) { Icon(Icons.AutoMirrored.Filled.Undo, null); Spacer(Modifier.width(6.dp)); Text("Annuler ce qui est noté") }
+                if (s.intake?.status != IntakeStatus.TAKEN) {
+                    if (!pickTime) TextButton({ record(app, s, IntakeStatus.TAKEN, context); onClose() }) { Text("Pris maintenant") }
+                    TextButton({
+                        if (!pickTime) pickTime = true
+                        else { record(app, s, IntakeStatus.TAKEN, context, day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()); onClose() }
+                    }) { Text(if (pickTime) "Enregistrer l'heure" else "Pris à une autre heure") }
+                }
+                if (s.intake == null) TextButton({ record(app, s, IntakeStatus.SKIPPED, context); onClose() }) { Text("Sauter cette prise") }
+                TextButton({ onClose(); nav.push(Route.TreatmentView(s.treatment.id)) }) { Text("Voir le traitement") }
+            }
+        },
+        dismissButton = { TextButton(onClose) { Text("Fermer") } },
+    )
+}
+
+@Composable
+fun AlertRow(a: Alert) {
+    val c = Palette.colors
+    val nav = LocalNav.current
+    val app = LocalApp.current
+    val tint = when (a.level) { Alert.Level.URGENT -> c.bad; Alert.Level.WARN -> c.warn; Alert.Level.INFO -> c.accent }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+            when (val t = a.target) {
+                is Alert.Target.Treatment -> nav.push(Route.TreatmentView(t.id))
+                Alert.Target.Pharmacy -> nav.push(Route.Pharmacy)
+                is Alert.Target.Vaccines -> { app.prefs.setPerson(t.personId); nav.push(Route.Vaccines) }
+                is Alert.Target.Visit -> nav.push(Route.VisitView(t.id))
+            }
+        }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(tint))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.title, style = MaterialTheme.typography.bodyLarge, color = c.text, fontWeight = FontWeight.Medium)
+            Text(a.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
+    }
+}

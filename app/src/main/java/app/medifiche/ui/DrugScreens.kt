@@ -1,0 +1,369 @@
+package app.medifiche.ui
+
+import app.medifiche.BuildConfig
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.medifiche.data.BoxCode
+import app.medifiche.data.Drug
+import app.medifiche.data.Fmt
+import app.medifiche.data.Gs1
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+// ====================================================================== Recherche
+
+@Composable
+fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val c = Palette.colors
+    var q by remember { mutableStateOf("") }
+    val bdState by app.bdpm.state.collectAsState()
+    val results by load(q, bdState.running) { if (q.trim().length >= 2) bdpm.search(q) else emptyList() }
+    // Relu à chaque changement d'état du téléchargement
+    val installed = bdState.let { app.bdpm.installed }
+
+    fun picked(p: DrugPick) {
+        if (r.purpose == PickFor.LOOKUP || r.onPick == null) { if (p.drug != null) nav.replace(Route.DrugInfo(p.drug.cis, p.code)) }
+        else r.onPick.invoke(p)
+    }
+
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Field(q, { q = it }, "Nom du médicament ou substance", placeholder = "Doliprane, ibuprofène…", trailing = {
+                IconButton({
+                    nav.push(Route.Scan { code ->
+                        nav.pop()
+                        val d = app.bdpm.byBox(code)
+                        if (d != null) picked(DrugPick(d, code, d.shortName))
+                        else nav.toast = if (app.bdpm.installed) "Boîte inconnue dans la base : tapez son nom" else "Téléchargez d'abord la base des médicaments"
+                    })
+                }) { Icon(Icons.Default.QrCodeScanner, "Scanner", tint = c.accent) }
+            })
+        }
+        if (!installed) item { DrugBaseCard() }
+        if (q.isNotBlank() && r.purpose != PickFor.LOOKUP) item {
+            MvCard(onClick = { picked(DrugPick(null, null, q.trim())) }) {
+                Text("Utiliser « ${q.trim()} » tel quel", style = MaterialTheme.typography.titleMedium, color = c.accent)
+                Text("Sans les informations de la base (préparation, médicament étranger, complément…)", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+        }
+        val list = results ?: emptyList()
+        if (list.isNotEmpty()) item {
+            MvCard {
+                list.forEach { d ->
+                    RowItem(d.shortName, listOf(d.form, d.substances.joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ") +
+                        if (!d.marketed) " · plus commercialisé" else "",
+                        Icons.Default.Medication, iconTint = if (d.marketed) null else c.textSecondary,
+                        onClick = { picked(DrugPick(d, null, d.shortName)) })
+                }
+            }
+        } else if (q.trim().length >= 2 && installed) item { EmptyHint("Aucun résultat", "Vérifiez l'orthographe, ou cherchez la substance (paracétamol…).") }
+        item {
+            Text("Source : base de données publique des médicaments (ANSM). Médifiche ne donne aucun conseil de traitement : suivez l'ordonnance et la notice.",
+                style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp))
+        }
+    }
+}
+
+/** Proposer de télécharger la base des médicaments (une fois, environ 10 Mo). */
+@Composable
+fun DrugBaseCard() {
+    val app = LocalApp.current
+    val c = Palette.colors
+    val scope = rememberCoroutineScope()
+    val st by app.bdpm.state.collectAsState()
+    MvCard(color = c.accent.copy(alpha = 0.10f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.CloudDownload, null, tint = c.accent)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (app.bdpm.installed) "Mettre à jour la base des médicaments" else "Reconnaître les boîtes et les noms",
+                    style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Télécharge une fois la base publique des médicaments (environ 10 Mo). Ensuite, la recherche et le scan fonctionnent sans Internet.",
+                    style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (st.running) {
+            Text(st.step, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent)
+        } else {
+            PrimaryButton("Télécharger", { scope.launch { app.bdpm.download() } })
+            if (st.error.isNotEmpty()) Text(st.error, color = c.bad, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ====================================================================== Fiche d'un médicament
+
+@Composable
+fun DrugInfoScreen(cis: String, code: BoxCode?, padding: PaddingValues) {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val c = Palette.colors
+    val context = LocalContext.current
+    val drug by load(cis, code) {
+        when {
+            cis.isNotEmpty() -> bdpm.byCis(cis)?.let { d -> code?.let { bdpm.byBox(it) } ?: d }
+            code != null -> bdpm.byBox(code)
+            else -> null
+        } ?: Drug("", "", "", "", "", false)
+    }
+    val d = drug ?: return
+    val me = app.repo.current()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (d.cis.isEmpty()) {
+            MvCard {
+                Text("Médicament non trouvé", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(if (app.bdpm.installed) "Ce code n'est pas dans la base française (médicament étranger, dispositif médical, complément alimentaire…)."
+                    else "La base des médicaments n'est pas encore sur le téléphone.", color = c.textSecondary)
+            }
+            if (!app.bdpm.installed) DrugBaseCard()
+        } else MvCard {
+            Text(d.name, style = MaterialTheme.typography.titleLarge, color = c.text)
+            if (d.substances.isNotEmpty()) Text(d.substances.joinToString(", "), color = c.text, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(6.dp))
+            listOfNotNull(
+                "Forme" to d.form, "Voie" to d.routes, "Laboratoire" to d.holder,
+                if (d.box.isNotBlank()) "Boîte" to d.box else null,
+                "Commercialisé" to if (d.marketed) "oui" else "non",
+            ).filter { it.second.isNotBlank() }.forEach { (k, v) ->
+                Row(Modifier.padding(vertical = 2.dp)) {
+                    Text(k, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(110.dp))
+                    Text(v, color = c.text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (code != null && (code.expiry != null || code.lot.isNotEmpty())) MvCard {
+            Text("Lu sur la boîte", style = MaterialTheme.typography.titleMedium, color = c.text)
+            code.expiry?.let { e ->
+                val past = e.isBefore(LocalDate.now())
+                Text("Péremption : ${Fmt.date(e)}" + if (past) " (périmé)" else "", color = if (past) c.bad else c.text, fontWeight = if (past) FontWeight.Bold else FontWeight.Normal)
+            }
+            if (code.lot.isNotEmpty()) Text("Lot : ${code.lot}", color = c.text)
+            if (code.serial.isNotEmpty()) Text("N° de série : ${code.serial}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (d.cis.isNotEmpty()) MvCard(onClick = { openUrl(context, d.noticeUrl) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notice, effets indésirables, précautions", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    Text("Site officiel de la base publique des médicaments", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = c.accent)
+            }
+        }
+        if (me != null) PrimaryButton("Ajouter à mes traitements", {
+            nav.replace(Route.TreatmentEdit(TreatmentDraft(treatmentFrom(DrugPick(d.takeIf { it.cis.isNotEmpty() }, code, d.shortName), me.id))))
+        }, icon = Icons.Default.Medication)
+        SecondaryButton("Ranger dans l'armoire à pharmacie", {
+            nav.replace(Route.PharmacyEdit(PharmacyDraft(pharmacyFrom(DrugPick(d.takeIf { it.cis.isNotEmpty() }, code, d.shortName)))))
+        }, icon = Icons.Default.Inventory2)
+    }
+}
+
+// ====================================================================== Scanner
+
+@Composable
+fun ScanScreen(r: Route.Scan) {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var asked by remember { mutableStateOf(false) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; asked = true }
+    var manual by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    var torch by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var hint by remember { mutableStateOf("Visez le petit carré noir et blanc de la boîte") }
+    val done = remember { AtomicBoolean(false) }
+
+    LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
+    LaunchedEffect(granted) { if (granted) { delay(9000); if (!done.get()) hint = "Rapprochez ou éloignez un peu la boîte, avec assez de lumière" } }
+
+    fun found(code: BoxCode) {
+        if (done.getAndSet(true)) return
+        runCatching {
+            val v = context.getSystemService(Vibrator::class.java)
+            v?.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+        r.onCode(code)
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (granted) {
+            CameraPreview(onCamera = { camera = it }) { text ->
+                Gs1.parse(text)?.takeIf { !it.isEmpty || it.expiry != null }?.let { code -> found(code) }
+            }
+            // Cadre de visée
+            // Calque à part : « Clear » n'efface que le voile, pas l'image de la caméra
+            Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+                val s = size.minDimension * 0.62f
+                val tl = Offset((size.width - s) / 2, (size.height - s) / 2.4f)
+                drawRect(Color.Black.copy(alpha = 0.45f))
+                drawRoundRect(Color.Transparent, tl, Size(s, s), CornerRadius(28f), blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                drawRoundRect(Color.White, tl, Size(s, s), CornerRadius(28f), style = Stroke(5f))
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("L'appareil photo sert à lire le code de la boîte. Rien n'est enregistré ni envoyé.", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(16.dp))
+                if (asked) PrimaryButton("Autoriser l'appareil photo", { perm.launch(Manifest.permission.CAMERA) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ nav.pop() }, Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))) { Icon(Icons.Default.Close, "Fermer", tint = Color.White) }
+            Spacer(Modifier.weight(1f))
+            if (camera?.cameraInfo?.hasFlashUnit() == true) IconButton({ torch = !torch; camera?.cameraControl?.enableTorch(torch) },
+                Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))) {
+                Icon(if (torch) Icons.Default.FlashlightOff else Icons.Default.FlashlightOn, "Lampe", tint = Color.White)
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp)) {
+            Text(hint, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
+            if (manual) {
+                MvCard {
+                    Field(typed, { typed = it.filter(Char::isDigit) }, "Code CIP (13 ou 7 chiffres sous le code-barres)", number = true)
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton("Valider", {
+                        val code = Gs1.parse(typed)
+                        if (code == null || code.isEmpty) hint = "Ce code n'est pas valable : 13 chiffres commençant par 3400, ou 7 chiffres."
+                        else found(code)
+                    })
+                }
+            } else SecondaryButton("Taper le code à la main", { manual = true }, icon = Icons.Default.Keyboard, color = Color.White)
+        }
+    }
+}
+
+/** Aperçu caméra + lecture Datamatrix / code-barres (ZXing, sur le téléphone). */
+@Composable
+private fun CameraPreview(onCamera: (Camera) -> Unit, onText: (String) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val reader = remember {
+        MultiFormatReader().apply {
+            setHints(mapOf(
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.DATA_MATRIX, BarcodeFormat.EAN_13, BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE),
+                DecodeHintType.TRY_HARDER to true,
+            ))
+        }
+    }
+    val main = remember { ContextCompat.getMainExecutor(context) }
+    DisposableEffect(Unit) { onDispose { executor.shutdown(); runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
+    AndroidView(factory = { ctx ->
+        val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
+        val future = ProcessCameraProvider.getInstance(ctx)
+        future.addListener({
+            val provider = future.get()
+            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            analysis.setAnalyzer(executor) { img ->
+                try {
+                    val plane = img.planes[0]
+                    val buf = plane.buffer
+                    val rowStride = plane.rowStride
+                    val w = img.width; val h = img.height
+                    val data = ByteArray(rowStride * h)
+                    buf.rewind(); buf.get(data, 0, minOf(data.size, buf.remaining()))
+                    // Zone centrale (là où l'on vise), plus rapide et plus fiable
+                    val side = (minOf(w, h) * 0.8).toInt()
+                    val src = PlanarYUVLuminanceSource(data, rowStride, h, (w - side) / 2, (h - side) / 2, side, side, false)
+                    val result = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(src))) }.getOrNull()
+                        ?: runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(src.invert()))) }.getOrNull()
+                    reader.reset()
+                    if (result != null) main.execute { onText(result.text) }
+                } finally { img.close() }
+            }
+            runCatching {
+                provider.unbindAll()
+                onCamera(provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis))
+            }
+        }, ContextCompat.getMainExecutor(ctx))
+        view
+    }, modifier = Modifier.fillMaxSize())
+}

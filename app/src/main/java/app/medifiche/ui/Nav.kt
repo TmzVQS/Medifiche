@@ -1,0 +1,95 @@
+package app.medifiche.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.medifiche.MedificheApp
+import app.medifiche.data.BoxCode
+import app.medifiche.data.Drug
+import app.medifiche.data.EntryKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class Tab(val label: String) { HOME("Aujourd'hui"), MEDS("Traitements"), JOURNAL("Journal"), DOCTOR("Médecin"), RECORD("Dossier") }
+
+enum class Page(val title: String) {
+    REMINDERS("Rappels et alertes"),
+    DRUG_BASE("Base des médicaments"),
+    EMERGENCY("Fiche d'urgence"),
+    LOCK("Verrouillage"),
+    BACKUP("Sauvegarde"),
+    APPEARANCE("Apparence"),
+    UPDATES("Mises à jour"),
+    ABOUT("À propos et confidentialité"),
+}
+
+/** Ce que l'on cherche dans la base des médicaments (le résultat revient à l'écran précédent). */
+enum class PickFor { TREATMENT, PHARMACY, LOOKUP }
+
+/** Médicament choisi (base publique), code de la boîte lu, ou simple nom tapé. */
+data class DrugPick(val drug: Drug?, val code: BoxCode?, val name: String)
+
+sealed interface Route {
+    val title: String
+
+    data object Settings : Route { override val title = "Réglages" }
+    data class Sub(val page: Page) : Route { override val title = page.title }
+    data class TreatmentView(val id: Long) : Route { override val title = "Traitement" }
+    class TreatmentEdit(val draft: TreatmentDraft) : Route { override val title = if (draft.id == 0L) "Nouveau traitement" else "Modifier le traitement" }
+    class EntryEdit(val draft: EntryDraft) : Route {
+        override val title = when (draft.kind) {
+            EntryKind.SYMPTOM -> if (draft.id == 0L) "Noter un symptôme" else "Symptôme"
+            EntryKind.MEASURE -> if (draft.id == 0L) "Noter une mesure" else "Mesure"
+            EntryKind.NOTE -> if (draft.id == 0L) "Noter un évènement" else "Note"
+        }
+    }
+    data class SymptomView(val personId: Long, val name: String) : Route { override val title = name }
+    class PersonEdit(val draft: PersonDraft) : Route { override val title = if (draft.id == 0L) "Nouvelle personne" else "Fiche santé" }
+    class VaccineEdit(val draft: VaccineDraft) : Route { override val title = if (draft.id == 0L) "Ajouter un vaccin" else "Vaccin" }
+    data object Pharmacy : Route { override val title = "Armoire à pharmacie" }
+    class PharmacyEdit(val draft: PharmacyDraft) : Route { override val title = if (draft.id == 0L) "Ajouter à l'armoire" else "Médicament de l'armoire" }
+    class VisitEdit(val draft: VisitDraft) : Route { override val title = if (draft.id == 0L) "Préparer un rendez-vous" else "Modifier le rendez-vous" }
+    data class VisitView(val id: Long) : Route { override val title = "Rendez-vous" }
+    /** Fiche rapide sans rendez-vous : les [days] derniers jours. */
+    data class QuickSheet(val personId: Long, val days: Int) : Route { override val title = "Fiche pour le médecin" }
+    /** Écran à montrer au médecin pendant la consultation (gros caractères). */
+    data class ConsultMode(val visitId: Long?, val personId: Long, val days: Int) : Route { override val title = "Mode consultation" }
+    class FindDrug(val purpose: PickFor, val onPick: ((DrugPick) -> Unit)?) : Route { override val title = "Trouver un médicament" }
+    class Scan(val onCode: (BoxCode) -> Unit) : Route { override val title = "Scanner une boîte" }
+    data class DrugInfo(val cis: String, val code: BoxCode? = null) : Route { override val title = "Médicament" }
+    data object Vaccines : Route { override val title = "Vaccins" }
+    data object Emergency : Route { override val title = "Fiche d'urgence" }
+}
+
+/** Navigation : un onglet, plus une pile d'écrans par-dessus. */
+class Nav {
+    var tab by mutableStateOf(Tab.HOME)
+    val stack = mutableStateListOf<Route>()
+    /** Message bref en bas de l'écran. */
+    var toast by mutableStateOf<String?>(null)
+
+    fun push(r: Route) { stack += r }
+    fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); true } else false
+    /** Remplace l'écran du dessus (après « Enregistrer » : on montre le résultat). */
+    fun replace(r: Route) { if (stack.isNotEmpty()) stack[stack.lastIndex] = r else stack += r }
+    fun home(t: Tab) { stack.clear(); tab = t }
+}
+
+val LocalNav = staticCompositionLocalOf<Nav> { error("Nav") }
+val LocalApp = staticCompositionLocalOf<MedificheApp> { error("App") }
+
+/** Charge des données hors du fil principal ; recharge quand la base change ou quand une clé change. */
+@Composable
+fun <T> load(vararg keys: Any?, block: suspend MedificheApp.() -> T): State<T?> {
+    val app = LocalApp.current
+    val version by app.repo.version.collectAsState()
+    return produceState<T?>(null, version, *keys) {
+        value = withContext(Dispatchers.IO) { app.block() }
+    }
+}
