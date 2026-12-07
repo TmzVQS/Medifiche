@@ -1,5 +1,8 @@
 package app.medifiche.ui
 
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -432,5 +435,7 @@ fun Onboarding(onDone: () -> Unit) {
             onDone()
         })
         Text("Vous pourrez compléter votre fiche santé et ajouter vos proches dans l'onglet Dossier.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        // Rien sous la barre de navigation du téléphone
+        androidx.compose.foundation.layout.Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
 }

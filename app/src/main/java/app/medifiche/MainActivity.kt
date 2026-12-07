@@ -1,5 +1,6 @@
 package app.medifiche
 
+import app.medifiche.ui.FitLabel
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -217,7 +218,7 @@ private fun Root() {
                                     Tab.RECORD -> Icons.Default.Folder
                                 }, null)
                             },
-                            label = { Text(t.label, maxLines = 1) },
+                            label = { FitLabel(t.label, MaterialTheme.typography.labelMedium, androidx.compose.material3.LocalContentColor.current) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = c.accent, selectedTextColor = c.accent, indicatorColor = c.accent.copy(alpha = 0.14f),
                                 unselectedIconColor = c.textSecondary, unselectedTextColor = c.textSecondary,

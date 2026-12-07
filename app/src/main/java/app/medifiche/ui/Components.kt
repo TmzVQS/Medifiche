@@ -253,7 +253,7 @@ fun ActionTile(text: String, icon: ImageVector, modifier: Modifier = Modifier, t
             Icon(icon, null, tint = tint ?: c.accent, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        FitLabel(text, MaterialTheme.typography.labelMedium, c.text, androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -370,3 +370,17 @@ fun CheckCircle(checked: Boolean, color: Color, onClick: () -> Unit) {
 }
 
 val ScreenPadding = PaddingValues(horizontal = 16.dp)
+
+/**
+ * Libellé court qui rapetisse au lieu de couper un mot (« Sympto-me ») : sur une ligne s'il n'a qu'un mot,
+ * sur deux au plus sinon. Gros texte, écran étroit, pliant fermé.
+ */
+@Composable
+fun FitLabel(text: String, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color,
+             textAlign: androidx.compose.ui.text.style.TextAlign? = null, modifier: Modifier = Modifier) {
+    val oneWord = !text.trim().contains(' ')
+    androidx.compose.foundation.text.BasicText(text, modifier, maxLines = if (oneWord) 1 else 2, softWrap = !oneWord,
+        style = style.copy(color = color, textAlign = textAlign ?: style.textAlign),
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
+            maxFontSize = style.fontSize, stepSize = androidx.compose.ui.unit.TextUnit(0.5f, androidx.compose.ui.unit.TextUnitType.Sp)))
+}
