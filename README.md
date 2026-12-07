@@ -80,4 +80,5 @@ Les informations viennent de ce que saisit l'utilisateur et de la base publique 
 Suivez toujours l'ordonnance et la notice.
 
 ## Licence
-MIT
+
+[GPL-3.0](LICENSE).
