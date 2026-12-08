@@ -62,7 +62,7 @@ fun SealedDialog(file: Uri, link: String, subject: String, onDismiss: () -> Unit
         title = { Text("Envoi chiffré") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("1. Envoie le fichier chiffré au soignant (mail, messagerie). Seul, il est illisible.", fontSize = 15.sp)
+                Text("1. Envoyez le fichier chiffré au soignant (mail, messagerie). Seul, il est illisible.", fontSize = 15.sp)
                 Button(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, file)
                         .putExtra(Intent.EXTRA_SUBJECT, subject)
@@ -70,7 +70,7 @@ fun SealedDialog(file: Uri, link: String, subject: String, onDismiss: () -> Unit
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     runCatching { context.startActivity(Intent.createChooser(send, "Envoyer le fichier chiffré")) }
                 }) { Text("Envoyer le fichier") }
-                Text("2. Donne-lui la clé par un autre chemin : fais-lui scanner ce QR code, ou envoie le lien par SMS. Il ouvrira le document dans son navigateur, sans rien installer.",
+                Text("2. Donnez-lui la clé par un autre chemin : faites-lui scanner ce QR code, ou envoyez-lui le lien par SMS. Il ouvrira le document dans son navigateur, sans rien installer.",
                     fontSize = 15.sp)
                 Image(qr, "QR code du lien d'ouverture", filterQuality = FilterQuality.None,
                     modifier = Modifier.align(Alignment.CenterHorizontally).size(220.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp))
@@ -84,7 +84,7 @@ fun SealedDialog(file: Uri, link: String, subject: String, onDismiss: () -> Unit
                         runCatching { context.startActivity(Intent.createChooser(i, "Envoyer le lien")) }
                     }) { Text("Envoyer le lien") }
                 }
-                Text("Le lien ne s'affichera plus : garde cette fenêtre ouverte jusqu'à ce que les deux soient partis.",
+                Text("Le lien ne s'affichera plus : gardez cette fenêtre ouverte jusqu'à ce que les deux soient partis.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
             }
         },
