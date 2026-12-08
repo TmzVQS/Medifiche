@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.medifiche.data.Pli
 import app.medifiche.MainActivity
 import app.medifiche.data.ConsultSummary
 import app.medifiche.data.Fmt
@@ -271,6 +273,8 @@ private fun SheetActions(s: ConsultSummary) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var sealed by remember { mutableStateOf<Pair<android.net.Uri, String>?>(null) }
+    sealed?.let { (file, link) -> SealedDialog(file, link, "Fiche de consultation – ${s.person.name}") { sealed = null } }
     fun withPdf(block: (java.io.File) -> Unit) {
         scope.launch {
             busy = true
@@ -294,7 +298,23 @@ private fun SheetActions(s: ConsultSummary) {
             SecondaryButton("Texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" },
                 Modifier.weight(1f), icon = Icons.Default.ContentCopy)
         }
-        Text("« Envoyer » joint le PDF et le résumé en texte : choisissez la messagerie de votre cabinet, Doctolib, un e-mail…",
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton("Envoi chiffré (lien ou QR code)", {
+            scope.launch {
+                busy = true
+                val r = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val pdf = app.pdf.consultation(s)
+                        val p = Pli.seal(pdf.name, pdf.readBytes())
+                        val out = java.io.File(pdf.parentFile, pdf.nameWithoutExtension + ".pli").apply { writeBytes(p.bytes) }
+                        uriFor(context, out) to p.link
+                    }
+                }
+                busy = false
+                r.onSuccess { sealed = it }.onFailure { nav.toast = "Chiffrement impossible : ${it.message}" }
+            }
+        }, icon = Icons.Default.Lock)
+        Text("« Envoyer » joint le PDF et le résumé en texte : choisissez la messagerie de votre cabinet, Doctolib, un e-mail… « Envoi chiffré » : seul le médecin peut lire la fiche, avec le lien ou le QR code que vous lui donnez à part.",
             style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)
     }
