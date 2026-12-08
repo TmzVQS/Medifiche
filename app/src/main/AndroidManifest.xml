@@ -19,6 +19,11 @@
 
     <queries>
         <package android:name="app.entrepot" />
+        <!-- Carnet : proposer de relier aussi les autres applis installées -->
+        <package android:name="app.nutrifood" />
+        <package android:name="app.monivie" />
+        <package android:name="app.nutrifood.debug" />
+        <package android:name="app.monivie.debug" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="application/pdf" />
@@ -59,6 +64,21 @@
         </activity>
 
         <!-- Fiche d'urgence par-dessus l'écran verrouillé -->
+        <!-- Carnet : ouverte par le QR code affiché sur l'ordinateur (carnet://lier?…) -->
+        <activity
+            android:name=".carnet.LinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="carnet" android:host="lier" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".EmergencyActivity"
             android:exported="false"

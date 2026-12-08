@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.medifiche.data.Pli
+import app.medifiche.carnet.Carnet
+import app.medifiche.carnet.CarnetSend
+import app.medifiche.carnet.AppInfo as CarnetApp
 import app.medifiche.MainActivity
 import app.medifiche.data.ConsultSummary
 import app.medifiche.data.Fmt
@@ -314,6 +317,11 @@ private fun SheetActions(s: ConsultSummary) {
                 r.onSuccess { sealed = it }.onFailure { nav.toast = "Chiffrement impossible : ${it.message}" }
             }
         }, icon = Icons.Default.Lock)
+        CarnetSend({
+            val pdf = app.pdf.consultation(s)
+            Carnet.Outgoing(CarnetApp.NAME, "Fiche de consultation ${Carnet.period(s.from, s.to)}",
+                s.from, s.to, pdf.name, pdf.readBytes(), Carnet.dataJson(CarnetApp.series(s)))
+        }, java.io.File(context.cacheDir, "exports/carnet"), Modifier.padding(top = 8.dp))
         Text("« Envoyer » joint le PDF et le résumé en texte : choisissez la messagerie de votre cabinet, Doctolib, un e-mail… « Envoi chiffré » : seul le médecin peut lire la fiche, avec le lien ou le QR code que vous lui donnez à part.",
             style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)

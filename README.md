@@ -41,6 +41,7 @@ rendez-vous, ou vous la lui montrez sur le téléphone pendant la consultation.
   - le journal détaillé.
 - **Envoyer** : un PDF accompagné du résumé en texte, à transmettre par la messagerie du cabinet, Doctolib ou un e-mail.
 - **Envoi chiffré** : le PDF part chiffré (AES-256-GCM) d'un côté, la clé de l'autre, en lien ou en QR code. Le médecin l'ouvre dans son navigateur avec [Pli](https://tmzvqs.github.io/Pli/), sans rien installer et sans serveur intermédiaire.
+- **Envoi à [Carnet](https://github.com/TmzVQS/Carnet)** : reliez une fois le téléphone à l'ordinateur du médecin ou de la famille (un QR code), puis « Envoyer à … » : la fiche et les courbes (mesures, symptômes) arrivent chiffrées, rangées dans votre dossier, par le Wi-Fi ou par un fichier à envoyer.
 - **Montrer au médecin** : la fiche en grands caractères ; l'écran reste allumé.
 - Après la consultation, vous notez ce qu'a dit le médecin et vous ajoutez le traitement prescrit.
 
