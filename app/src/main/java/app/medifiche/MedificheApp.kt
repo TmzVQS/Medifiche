@@ -43,12 +43,19 @@ class MedificheApp : Application() {
         Reminders.channels(this)
         Reminders.scheduleDaily(this)
         scope.launch {
-            Reminders.reschedule(this@MedificheApp)
+            Reminders.sync(this@MedificheApp)
             Reminders.dailyCheck(this@MedificheApp)
             EmergencyCard.show(this@MedificheApp)
+        }
+    }
+
+    /** L'appli passe au premier plan : le réseau et la sauvegarde attendent ce moment, pas chaque réveil pour un rappel. */
+    fun onVisible() {
+        if (prefs.autoCheckUpdates) updater.checkIfDue()
+        scope.launch {
+            Reminders.sync(this@MedificheApp)
             backup.autoIfDue()
         }
-        scope.launch { if (prefs.autoCheckUpdates) updater.check() }
     }
 
     /** Après un changement : prochain rappel et fiche d'urgence à jour (regroupés). */
@@ -56,7 +63,9 @@ class MedificheApp : Application() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
             delay(300)
-            Reminders.reschedule(this@MedificheApp)
+            // Un traitement ajouté l'après-midi ne doit pas réclamer la prise du matin
+            Reminders.sync(this@MedificheApp, window = 5 * 60_000L)
+            Reminders.clean(this@MedificheApp)
             EmergencyCard.show(this@MedificheApp)
         }
     }

@@ -67,8 +67,30 @@ sealed interface Route {
     data object Emergency : Route { override val title = "Fiche d'urgence" }
 }
 
-/** Navigation : un onglet, plus une pile d'écrans par-dessus. */
-class Nav {
+/** Formulaire affiché par cet écran. */
+val Route.form: Draft? get() = when (this) {
+    is Route.TreatmentEdit -> draft
+    is Route.EntryEdit -> draft
+    is Route.PersonEdit -> draft
+    is Route.VaccineEdit -> draft
+    is Route.PharmacyEdit -> draft
+    is Route.VisitEdit -> draft
+    else -> null
+}
+
+/** Navigation : un onglet, plus une pile d'écrans par-dessus. Gardée quand Android recrée l'écran (rotation, thème, langue). */
+class Nav : androidx.lifecycle.ViewModel() {
+    /** Appli déverrouillée (si le verrouillage est activé). */
+    var unlocked by mutableStateOf(false)
+    var lastHidden = 0L
+    /** L'heure, à la minute près, tant que l'appli est visible. */
+    var now by mutableStateOf(java.time.LocalDateTime.now())
+        private set
+    /** Le jour affiché comme « aujourd'hui » : change à minuit même si l'appli reste ouverte. */
+    var today by mutableStateOf(java.time.LocalDate.now())
+        private set
+    fun tick() { now = java.time.LocalDateTime.now(); today = now.toLocalDate() }
+
     var tab by mutableStateOf(Tab.HOME)
     val stack = mutableStateListOf<Route>()
     /** Message bref en bas de l'écran. */
@@ -89,7 +111,7 @@ val LocalApp = staticCompositionLocalOf<MedificheApp> { error("App") }
 fun <T> load(vararg keys: Any?, block: suspend MedificheApp.() -> T): State<T?> {
     val app = LocalApp.current
     val version by app.repo.version.collectAsState()
-    return produceState<T?>(null, version, *keys) {
+    return produceState<T?>(null, version, LocalNav.current.today, *keys) {
         value = withContext(Dispatchers.IO) { app.block() }
     }
 }

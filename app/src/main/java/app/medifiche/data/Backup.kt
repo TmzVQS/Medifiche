@@ -227,13 +227,17 @@ class Backup(
     /** Sauvegarde automatique : au plus une par jour, si elle est réglée. */
     suspend fun autoIfDue() {
         if (!prefs.backupAuto || !hasDestination || !hasPassword) return
-        if (System.currentTimeMillis() - prefs.backupLast < DAY_MS) return
+        if (System.currentTimeMillis() - prefs.backupLast in 0 until DAY_MS) return
+        // Tout vient d'être effacé : des sauvegardes vides finiraient par remplacer les bonnes
+        if (db.persons().isEmpty()) return
         // Après un échec, pas plus d'un essai toutes les 6 h
         if (prefs.backupError.isNotEmpty() && System.currentTimeMillis() - lastAttempt < 6 * 3600_000L) return
+        if (!trying.compareAndSet(false, true)) return
         lastAttempt = System.currentTimeMillis()
-        runNow()
+        try { runNow() } finally { trying.set(false) }
     }
     @Volatile private var lastAttempt = 0L
+    private val trying = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Écrit la sauvegarde dans le dossier, rangée par année / mois / semaine, et ne garde que les [KEEP] plus récentes. */
     private fun toFolder(tree: Uri, name: String, bytes: ByteArray) {

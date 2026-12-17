@@ -127,8 +127,10 @@ data class ConsultSummary(
                     Adherence(t, 0, 0, 0, taken.size, taken.map { day(it.time) }.distinct().size, taken.sumOf { it.qty })
                 } else {
                     val occ = t.occurrences(fromDt, toDt)
-                    val plannedMs = occ.map { it.first.atZone(zone).toInstant().toEpochMilli() }.toSet()
-                    val notes = mine.filter { it.planned in plannedMs }
+                    // Rapprochées jour par jour : une prise notée compte même si l'heure du traitement a changé depuis
+                    val byDay = mine.filter { it.planned > 0 }.groupBy { day(it.planned) }
+                    val notes = occ.groupBy({ it.first.toLocalDate() }, { it.first.atZone(zone).toInstant().toEpochMilli() })
+                        .flatMap { (d, ms) -> byDay[d]?.let { Repo.matchIntakes(ms, it, Long.MAX_VALUE).filterNotNull() }.orEmpty() }
                     val extra = mine.filter { it.planned == 0L && it.status == IntakeStatus.TAKEN }
                     Adherence(t, occ.size, notes.count { it.status == IntakeStatus.TAKEN }, notes.count { it.status == IntakeStatus.SKIPPED },
                         extra.size, extra.map { day(it.time) }.distinct().size, extra.sumOf { it.qty })

@@ -52,6 +52,18 @@ class Updater(private val context: Context) {
     @Volatile private var attempt = 0
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
 
+    private var checkedAt = 0L
+
+    /** À l'ouverture de l'appli : au plus une vérification toutes les 12 h. */
+    fun checkIfDue() {
+        val s = _state.value
+        if (s is State.Checking || s is State.Downloading || s is State.Installing) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (checkedAt != 0L && now - checkedAt < 12 * 3600_000L) return
+        checkedAt = now
+        scope.launch { check() }
+    }
+
     suspend fun check() = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext
         _state.value = State.Checking

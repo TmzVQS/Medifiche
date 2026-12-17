@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,8 +85,12 @@ fun HomeScreen(padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
     val context = LocalContext.current
-    var day by remember { mutableStateOf(LocalDate.now()) }
-    val data by load(day) {
+    val today = nav.today
+    // Suit « aujourd'hui » (même à minuit) tant qu'un autre jour n'est pas choisi
+    var chosen by rememberSaveable(today) { mutableStateOf<LocalDate?>(null) }
+    val day = chosen ?: today
+    fun go(d: LocalDate) { chosen = d.takeIf { it != today } }
+    val data by load(day, nav.now.hour) {
         val persons = db.persons()
         HomeData(
             persons, repo.slots(day, null),
@@ -92,12 +98,18 @@ fun HomeScreen(padding: PaddingValues) {
                 val taken = repo.asNeededTaken(day, null)
                 list.map { t -> t to taken.filter { it.treatmentId == t.id } }
             },
-            if (day == LocalDate.now()) repo.alerts().filter { !it.key.startsWith("rdv:") } else emptyList(),
+            if (day == today) repo.alerts().filter { !it.key.startsWith("rdv:") } else emptyList(),
             db.visits().filter { !it.done && it.date != null && !it.date.isBefore(LocalDateTime.now().minusHours(2)) }.minByOrNull { it.date!! },
         )
     }
-    var notifAsked by remember { mutableStateOf(Reminders.canNotify(context)) }
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifAsked = true }
+    var answered by remember { mutableIntStateOf(0) }
+    val notifAsked = remember(nav.now, answered) { Reminders.canNotify(context) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        answered++
+        // Refusée pour de bon : Android ne redemande plus, il faut passer par les réglages
+        if (!ok && (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == false) openAppSettings(context)
+    }
+    val lastNeeded = remember { HashMap<Long, Long>() }
     var slotMenu by remember { mutableStateOf<DoseSlot?>(null) }
     val d = data ?: return
     val many = d.persons.size > 1
@@ -106,9 +118,9 @@ fun HomeScreen(padding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            ScreenTitle(if (day == LocalDate.now()) "Aujourd'hui" else Fmt.dayLong(day), if (day == LocalDate.now()) Fmt.dayLong(day) else Fmt.ago(day)) {
-                IconButton({ day = day.minusDays(1) }) { Icon(Icons.Default.ChevronLeft, "Jour précédent", tint = c.textSecondary) }
-                IconButton({ day = day.plusDays(1) }, enabled = day.isBefore(LocalDate.now().plusDays(7))) { Icon(Icons.Default.ChevronRight, "Jour suivant", tint = c.textSecondary) }
+            ScreenTitle(if (day == today) "Aujourd'hui" else Fmt.dayLong(day), if (day == today) Fmt.dayLong(day) else Fmt.ago(day)) {
+                IconButton({ go(day.minusDays(1)) }) { Icon(Icons.Default.ChevronLeft, "Jour précédent", tint = c.textSecondary) }
+                IconButton({ go(day.plusDays(1)) }, enabled = day.isBefore(today.plusDays(7))) { Icon(Icons.Default.ChevronRight, "Jour suivant", tint = c.textSecondary) }
                 IconButton({ nav.push(Route.Settings) }) { Icon(Icons.Default.Settings, "Réglages", tint = c.text) }
             }
         }
@@ -168,10 +180,12 @@ fun HomeScreen(padding: PaddingValues) {
                             Spacer(Modifier.width(6.dp))
                             Text(Fmt.time(time), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
                             if (list.size > 1 && list.any { it.intake == null }) TextButton({
-                                for (s in list.filter { it.intake == null }) record(app, s, IntakeStatus.TAKEN, context)
+                                val todo = list.filter { it.intake == null }
+                                app.repo.write { todo.forEach { record(it.asIntake(IntakeStatus.TAKEN)) } }
+                                todo.forEach { Reminders.dismiss(context, it.treatment.id, it.plannedMs) }
                             }) { Text("Tout pris", color = c.accent) }
                         }
-                        list.forEach { s -> SlotRow(s, if (many) d.persons.firstOrNull { it.id == s.treatment.personId } else null, onMenu = { slotMenu = s }) {
+                        list.forEach { s -> SlotRow(s, s.lateAt(nav.now), if (many) d.persons.firstOrNull { it.id == s.treatment.personId } else null, onMenu = { slotMenu = s }) {
                             if (s.intake == null) record(app, s, IntakeStatus.TAKEN, context) else slotMenu = s
                         } }
                     }
@@ -190,14 +204,17 @@ fun HomeScreen(padding: PaddingValues) {
                         RowItem(
                             t.name + (p?.let { " · ${it.name}" } ?: ""),
                             buildString {
-                                append(if (count == 0) "Pas pris aujourd'hui" else "Pris $count fois (dernière à ${Fmt.time(java.time.Instant.ofEpochMilli(taken.maxOf { it.time }).atZone(ZoneId.systemDefault()).toLocalTime())})")
+                                append(if (count == 0) (if (day == today) "Pas pris aujourd'hui" else "Rien de noté ce jour-là") else "Pris $count fois (dernière à ${Fmt.time(java.time.Instant.ofEpochMilli(taken.maxOf { it.time }).atZone(ZoneId.systemDefault()).toLocalTime())})")
                                 if (t.maxPerDay > 0) append(" · maximum ${t.maxPerDay} par jour")
                             },
                             Icons.Default.Medication, if (over) c.bad else null,
                             trailing = {
                                 TextButton({
+                                    // Double appui : une seule prise
+                                    val at = android.os.SystemClock.uptimeMillis()
+                                    if (at - (lastNeeded.put(t.id, at) ?: 0L) < 1500) return@TextButton
                                     app.repo.write { record(Intake(treatmentId = t.id, personId = t.personId, planned = 0, time = nowOn(day), status = IntakeStatus.TAKEN, qty = t.doses.firstOrNull()?.qty ?: 1.0)) }
-                                    nav.toast = "${t.name} : prise notée"
+                                    nav.toast = "${t.name} : prise notée" + if (t.maxPerDay in 1..count) ". Attention : plus que le maximum indiqué (${t.maxPerDay} par jour)" else ""
                                 }) { Text("J'en prends", color = c.accent) }
                             },
                             onClick = { nav.push(Route.TreatmentView(t.id)) },
@@ -248,13 +265,16 @@ fun HomeScreen(padding: PaddingValues) {
 private fun nowOn(day: LocalDate): Long =
     if (day == LocalDate.now()) System.currentTimeMillis() else day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
+private fun DoseSlot.asIntake(status: IntakeStatus, time: Long = System.currentTimeMillis()) =
+    Intake(treatmentId = treatment.id, personId = treatment.personId, planned = noteAs, time = time, status = status, qty = dose.qty)
+
 fun record(app: app.medifiche.MedificheApp, s: DoseSlot, status: IntakeStatus, context: android.content.Context, time: Long = System.currentTimeMillis()) {
-    app.repo.write { record(Intake(treatmentId = s.treatment.id, personId = s.treatment.personId, planned = s.plannedMs, time = time, status = status, qty = s.dose.qty)) }
+    app.repo.write { record(s.asIntake(status, time)) }
     Reminders.dismiss(context, s.treatment.id, s.plannedMs)
 }
 
 @Composable
-private fun SlotRow(s: DoseSlot, person: Person?, onMenu: () -> Unit, onCheck: () -> Unit) {
+private fun SlotRow(s: DoseSlot, late: Boolean, person: Person?, onMenu: () -> Unit, onCheck: () -> Unit) {
     val c = Palette.colors
     val taken = s.intake?.status == IntakeStatus.TAKEN
     val skipped = s.intake?.status == IntakeStatus.SKIPPED
@@ -266,11 +286,11 @@ private fun SlotRow(s: DoseSlot, person: Person?, onMenu: () -> Unit, onCheck: (
             val sub = when {
                 taken -> "Pris à ${Fmt.time(java.time.Instant.ofEpochMilli(s.intake!!.time).atZone(ZoneId.systemDefault()).toLocalTime())}"
                 skipped -> "Sauté"
-                s.late -> "${Fmt.units(s.dose.qty, s.treatment.unit)} · pas encore noté"
+                late -> "${Fmt.units(s.dose.qty, s.treatment.unit)} · pas encore noté"
                 else -> Fmt.units(s.dose.qty, s.treatment.unit)
             }
             Text(if (taken || skipped) "${Fmt.units(s.dose.qty, s.treatment.unit)} · $sub" else sub, style = MaterialTheme.typography.bodySmall,
-                color = if (s.late) c.warn else c.textSecondary)
+                color = if (late) c.warn else c.textSecondary)
         }
         if (skipped) Icon(Icons.Default.Block, "Sauté", tint = c.textSecondary, modifier = Modifier.padding(8.dp))
         else CheckCircle(taken, c.good, onCheck)

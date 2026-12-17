@@ -110,7 +110,7 @@ fun RecordScreen(padding: PaddingValues) {
         item {
             MvCard(color = if (me.allergyList.isNotEmpty()) c.bad.copy(alpha = 0.10f) else null, onClick = { nav.push(Route.PersonEdit(PersonDraft(me))) }) {
                 Text("Allergies et intolérances", style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text(me.allergyList.joinToString(", ").ifEmpty { "Aucune connue (touchez pour en ajouter)" },
+                Text(me.allergyList.joinToString(", ").ifEmpty { "Aucune notée (touchez pour en ajouter)" },
                     color = if (me.allergyList.isNotEmpty()) c.bad else c.textSecondary, fontWeight = if (me.allergyList.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal)
             }
         }

@@ -84,7 +84,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
 
     val installed: Boolean get() = prefs.bdpmCount > 0
 
-    private val helper = object : SQLiteOpenHelper(context, "bdpm.db", null, 1) {
+    private val helper = object : SQLiteOpenHelper(context, "bdpm.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE drugs (cis TEXT PRIMARY KEY, name TEXT, norm TEXT, form TEXT, routes TEXT, holder TEXT, marketed INTEGER)")
             db.execSQL("CREATE TABLE boxes (cip13 TEXT PRIMARY KEY, cip7 TEXT, cis TEXT, label TEXT)")
@@ -92,8 +92,23 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             db.execSQL("CREATE INDEX boxes_cis ON boxes (cis)")
             db.execSQL("CREATE TABLE compo (cis TEXT, substance TEXT, dosage TEXT, nature TEXT)")
             db.execSQL("CREATE INDEX compo_cis ON compo (cis)")
+            substanceIndex(db)
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) { substanceIndex(db); fillSubstances(db) }
+        }
+        /** Version 2 : chercher aussi par substance (« paracétamol » trouve Doliprane). */
+        private fun substanceIndex(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE subs (substance TEXT PRIMARY KEY, norm TEXT)")
+            db.execSQL("CREATE INDEX compo_substance ON compo (substance)")
+        }
+    }
+
+    private fun fillSubstances(db: SQLiteDatabase) {
+        db.delete("subs", null, null)
+        val names = db.rawQuery("SELECT DISTINCT substance FROM compo", null).use { c -> buildList { while (c.moveToNext()) c.getString(0)?.let(::add) } }
+        val cv = ContentValues()
+        for (n in names) { cv.clear(); cv.put("substance", n); cv.put("norm", norm(n)); db.insert("subs", null, cv) }
     }
 
     /** Télécharge (ou met à jour) la base. */
@@ -107,8 +122,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             _state.value = State(true, "Téléchargement des compositions…")
             val compo = fetch("CIS_COMPO_bdpm.txt")
             _state.value = State(true, "Préparation…")
-            val n = import(drugs, boxes, compo)
-            if (n < 1000) throw IOException("Base incomplète ($n médicaments).")
+            val n = import(drugs, boxes, compo, atLeast = 1000)
             prefs.bdpmCount = n
             prefs.bdpmDate = System.currentTimeMillis()
             _state.value = State()
@@ -131,7 +145,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    internal fun import(drugs: String, boxes: String, compo: String): Int {
+    internal fun import(drugs: String, boxes: String, compo: String, atLeast: Int = 0): Int {
         val db = helper.writableDatabase
         var n = 0
         db.beginTransaction()
@@ -161,21 +175,26 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
                 cv.put("cis", f[0].trim()); cv.put("substance", f[3].trim()); cv.put("dosage", f[4].trim()); cv.put("nature", f[6].trim())
                 db.insert("compo", null, cv)
             }
+            fillSubstances(db)
+            // Réponse tronquée du site : on garde la base précédente
+            if (n < atLeast) throw IOException("Base incomplète ($n médicaments).")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return n
     }
 
-    /** Recherche par nom (début de mots, sans accents ni majuscules), médicaments commercialisés d'abord. */
+    /** Recherche par nom ou substance (début de mots, sans accents ni majuscules), médicaments commercialisés d'abord. */
     fun search(text: String, limit: Int = 40): List<Drug> {
         val q = norm(text).trim()
         if (q.length < 2 || !installed) return emptyList()
         val words = q.split(' ').filter { it.isNotBlank() }
-        val where = words.joinToString(" AND ") { "(norm LIKE ? OR norm LIKE ?)" }
-        val args = words.flatMap { listOf("$it%", "% $it%") }.toTypedArray()
+        val where = words.joinToString(" AND ") {
+            "(norm LIKE ? OR norm LIKE ? OR cis IN (SELECT cis FROM compo WHERE substance IN (SELECT substance FROM subs WHERE norm LIKE ? OR norm LIKE ?)))"
+        }
+        val args = words.flatMap { listOf("$it%", "% $it%", "$it%", "% $it%") }.toTypedArray()
         return helper.readableDatabase.rawQuery(
-            "SELECT cis, name, form, routes, holder, marketed FROM drugs WHERE $where ORDER BY marketed DESC, (norm LIKE ?) DESC, name LIMIT $limit",
-            args + "${words.first()}%",
+            "SELECT cis, name, form, routes, holder, marketed FROM drugs WHERE $where ORDER BY marketed DESC, (norm LIKE ?) DESC, (norm LIKE ?) DESC, name LIMIT $limit",
+            args + "${words.first()}%" + "% ${words.first()}%",
         ).use { c ->
             buildList { while (c.moveToNext()) add(Drug(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getInt(5) == 1)) }
         }.map { it.copy(substances = substances(it.cis)) }

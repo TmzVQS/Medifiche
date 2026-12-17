@@ -33,7 +33,7 @@ object EmergencyCard {
         }
         add("Nom" to who)
         if (p.bloodGroup.isNotBlank()) add("Groupe sanguin" to p.bloodGroup)
-        add("Allergies" to p.allergyList.joinToString(", ").ifEmpty { "Aucune connue" })
+        add("Allergies" to p.allergyList.joinToString(", ").ifEmpty { "Aucune notée" })
         if (p.conditionList.isNotEmpty()) add("Antécédents" to p.conditionList.joinToString(", "))
         val today = LocalDate.now()
         val current = treatments.filter { it.personId == p.id && it.activeOn(today) }

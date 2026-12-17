@@ -1,5 +1,6 @@
 package app.medifiche.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -215,6 +216,13 @@ fun VisitScreen(id: Long, padding: PaddingValues) {
     val s = data ?: return
     val v = s.visit!!
     var outcome by remember(v.id) { mutableStateOf(v.outcome) }
+    // Compte rendu commencé puis écran quitté (ajout du traitement prescrit, retour…) : on le garde
+    DisposableEffect(v.id) {
+        onDispose {
+            val now = app.db.visit(v.id)
+            if (now != null && now.outcome != outcome.trim()) app.repo.write { save(now.copy(outcome = outcome)) }
+        }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
@@ -251,7 +259,7 @@ fun VisitScreen(id: Long, padding: PaddingValues) {
 
 @Composable
 fun QuickSheetScreen(personId: Long, days: Int, padding: PaddingValues) {
-    var period by remember { mutableStateOf(days) }
+    var period by rememberSaveable { mutableStateOf(days) }
     val data by load(personId, period) {
         val p = repo.person(personId) ?: return@load null
         repo.summary(p, null, LocalDate.now().minusDays(period - 1L), LocalDate.now())
@@ -362,7 +370,7 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
             Line("Du ${Fmt.date(s.from)} au ${Fmt.date(s.to)} (${s.days} jours)", c.textSecondary)
         }
         Block("Allergies", if (p.allergyList.isNotEmpty()) c.bad.copy(alpha = 0.12f) else null) {
-            Line(p.allergyList.joinToString(", ").ifEmpty { "Aucune allergie connue" }, if (p.allergyList.isNotEmpty()) c.bad else c.textSecondary, bold = p.allergyList.isNotEmpty())
+            Line(p.allergyList.joinToString(", ").ifEmpty { "Aucune allergie notée" }, if (p.allergyList.isNotEmpty()) c.bad else c.textSecondary, bold = p.allergyList.isNotEmpty())
         }
         s.visit?.reason?.takeIf { it.isNotBlank() }?.let { r -> Block("Motif") { Line(r) } }
         val h = s.highlights()

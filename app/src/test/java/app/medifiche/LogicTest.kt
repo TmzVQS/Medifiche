@@ -1,5 +1,6 @@
 package app.medifiche
 
+import app.medifiche.data.Repo
 import app.medifiche.data.Bdpm
 import app.medifiche.data.ConsultSummary
 import app.medifiche.data.DayMode
@@ -113,6 +114,57 @@ class LogicTest {
         val off = b.copy(id = 3, remind = false, doses = listOf(Dose(LocalTime.of(9, 0))))
         assertEquals(LocalDateTime.of(2026, 1, 2, 12, 30), Reminders.nextDue(listOf(a, b, off), LocalDateTime.of(2026, 1, 2, 8, 0)))
         assertEquals(LocalDateTime.of(2026, 1, 3, 8, 0), Reminders.nextDue(listOf(a, b, off), LocalDateTime.of(2026, 1, 2, 12, 30)))
+    }
+
+    @Test fun nextReminderFarAway() {
+        val from = LocalDateTime.of(2026, 1, 2, 12, 0)
+        val t = Treatment(id = 1, personId = 1, name = "A", doses = listOf(Dose(LocalTime.of(8, 0))), start = LocalDate.of(2026, 1, 1))
+        // Tous les 30 jours, ou début dans deux mois : au-delà des 8 jours regardés auparavant
+        assertEquals(LocalDateTime.of(2026, 1, 31, 8, 0), t.copy(dayMode = DayMode.EVERY_N, everyN = 30).nextAfter(from))
+        assertEquals(LocalDateTime.of(2026, 3, 1, 8, 0), t.copy(start = LocalDate.of(2026, 3, 1)).nextAfter(from))
+        assertEquals(null, t.copy(end = LocalDate.of(2026, 1, 2)).nextAfter(from))
+        assertEquals(null, t.copy(dayMode = DayMode.WEEKDAYS, weekdays = 0).nextAfter(from))
+        // À l'heure pile, la prise est en train d'être rappelée : la suivante est demain
+        assertEquals(LocalDateTime.of(2026, 1, 3, 8, 0), t.nextAfter(LocalDateTime.of(2026, 1, 2, 8, 0)))
+    }
+
+    @Test fun changedHourIsTheSameDose() {
+        val h = 3_600_000L
+        fun taken(at: Long) = Intake(treatmentId = 1, personId = 1, planned = at, time = at, status = IntakeStatus.TAKEN, qty = 1.0)
+        // Prise à 8 h, traitement déplacé à 9 h : déjà prise ; celle du soir reste à prendre
+        assertEquals(listOf(8 * h, null), Repo.matchIntakes(listOf(9 * h, 20 * h), listOf(taken(8 * h)), Repo.SAME_DOSE_MS).map { it?.planned })
+        // Prise du matin supprimée : elle ne valide pas celle du soir
+        assertEquals(listOf<Long?>(null), Repo.matchIntakes(listOf(20 * h), listOf(taken(8 * h)), Repo.SAME_DOSE_MS).map { it?.planned })
+        // L'heure exacte passe avant la plus proche, et une prise ne sert qu'une fois
+        assertEquals(listOf(null, 9 * h), Repo.matchIntakes(listOf(8 * h, 9 * h), listOf(taken(9 * h)), Repo.SAME_DOSE_MS).map { it?.planned })
+        assertEquals(listOf(8 * h, 10 * h), Repo.matchIntakes(listOf(9 * h, 10 * h), listOf(taken(8 * h), taken(10 * h)), Repo.SAME_DOSE_MS).map { it?.planned })
+    }
+
+    @Test fun reminderNumbersDoNotCollide() {
+        val day = 29_000_000L * 60_000
+        val codes = HashSet<Int>()
+        for (t in 1L..40L) for (m in 0 until 1440 step 5) assertTrue(codes.add(Reminders.slotCode(t, day + m * 60_000L)))
+    }
+
+    @Test fun treatmentFormChecks() {
+        val d = app.medifiche.ui.TreatmentDraft(Treatment(personId = 1, name = "X", start = LocalDate.of(2026, 1, 10)))
+        assertEquals(false, d.changed)
+        assertEquals(null, d.problem())
+        // « Ajouter une prise » ne propose jamais deux fois la même heure
+        repeat(12) { d.doses.add(Dose(d.freeTime())) }
+        assertEquals(13, d.doses.map { it.time }.distinct().size)
+        assertEquals(null, d.problem())
+        assertEquals(true, d.changed)
+        d.doses.add(d.doses.first())
+        assertTrue(d.problem()!!.contains("même heure"))
+        d.doses.removeAt(d.doses.lastIndex)
+        d.end = LocalDate.of(2026, 1, 9)
+        assertTrue(d.problem()!!.contains("date de fin"))
+        d.end = null
+        d.dayMode = DayMode.WEEKDAYS; d.weekdays = 0
+        assertTrue(d.problem()!!.contains("au moins un jour"))
+        d.name = " "
+        assertTrue(d.problem()!!.contains("nom"))
     }
 
     @Test fun summaryHighlights() {

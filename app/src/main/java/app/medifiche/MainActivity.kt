@@ -1,5 +1,17 @@
 package app.medifiche
 
+import kotlinx.coroutines.delay
+import app.medifiche.ui.form
+import app.medifiche.ui.Confirm
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.activity.viewModels
+import android.os.SystemClock
 import app.medifiche.ui.FitLabel
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
@@ -94,23 +106,18 @@ import app.medifiche.ui.VisitScreen
 
 class MainActivity : ComponentActivity() {
 
-    private val nav = Nav()
-    /** Appli déverrouillée (si le verrouillage est activé). */
-    private var unlocked by mutableStateOf(false)
-    private var lastHidden = 0L
+    private val nav: Nav by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as MedificheApp
-        // Pas de capture d'écran de données de santé dans la liste des applis récentes
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!app.prefs.lockApp)
         setContent {
             val theme by app.prefs.theme.collectAsState()
             MedificheTheme(theme) {
                 CompositionLocalProvider(LocalApp provides app, LocalNav provides nav) {
                     when {
-                        app.prefs.lockApp && !unlocked -> LockScreen { authenticate() }
+                        app.prefs.lockApp && !nav.unlocked -> LockScreen { authenticate() }
                         else -> Root()
                     }
                 }
@@ -122,14 +129,23 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as MedificheApp
         app.updater.onAppVisible()
-        // Verrouillage après 2 minutes hors de l'appli
-        if (app.prefs.lockApp && System.currentTimeMillis() - lastHidden > 120_000) unlocked = false
-        if (app.prefs.lockApp && !unlocked) authenticate()
+        app.onVisible()
+        nav.tick()
+        // Verrouillage après 2 minutes hors de l'appli ; s'il vient d'être activé, on ne coupe pas la personne qui l'utilise
+        if (!app.prefs.lockApp) nav.unlocked = true
+        else if (SystemClock.elapsedRealtime() - nav.lastHidden > 120_000) nav.unlocked = false
+        if (!nav.unlocked) authenticate()
+    }
+
+    override fun onPause() {
+        // Pas de capture d'écran de données de santé dans la liste des applis récentes
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!(application as MedificheApp).prefs.lockApp)
+        super.onPause()
     }
 
     override fun onStop() {
         (application as MedificheApp).updater.onAppHidden()
-        lastHidden = System.currentTimeMillis()
+        nav.lastHidden = SystemClock.elapsedRealtime()
         super.onStop()
     }
 
@@ -151,13 +167,13 @@ class MainActivity : ComponentActivity() {
         // Aucun verrouillage d'écran sur le téléphone : on ne bloque pas l'accès
         if (Build.VERSION.SDK_INT >= 30) {
             val bm = getSystemService(BiometricManager::class.java)
-            if (bm.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) { unlocked = true; return }
+            if (bm.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) { nav.unlocked = true; return }
         }
         runCatching {
             builder.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true }
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { nav.unlocked = true }
             })
-        }.onFailure { unlocked = true }
+        }.onFailure { nav.unlocked = true }
     }
 }
 
@@ -185,8 +201,27 @@ private fun Root() {
     if (!onboarded) { Onboarding { onboarded = true }; return }
 
     val top = nav.stack.lastOrNull()
-    BackHandler(enabled = top != null) { nav.pop() }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var lastBack by remember { mutableLongStateOf(0L) }
+    fun leave() {
+        // Double appui sur la flèche : un seul retour
+        val t = SystemClock.uptimeMillis()
+        if (t - lastBack < 300) return
+        lastBack = t
+        if (nav.stack.lastOrNull()?.form?.changed == true) confirmLeave = true else nav.pop()
+    }
+    if (confirmLeave) Confirm("Quitter sans enregistrer ?", "Ce que vous venez de saisir sera perdu.", "Quitter") { ok -> confirmLeave = false; if (ok) nav.pop() }
+    // L'heure avance tant que l'appli est visible : prises en retard, changement de jour
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { nav.tick(); delay(60_050 - System.currentTimeMillis() % 60_000) }
+        }
+    }
+    BackHandler(enabled = top != null) { leave() }
     BackHandler(enabled = top == null && nav.tab != Tab.HOME) { nav.tab = Tab.HOME }
+    // Position dans les listes gardée quand on ouvre une fiche puis qu'on revient
+    val places = rememberSaveableStateHolder()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(nav.toast) { nav.toast?.let { snack.showSnackbar(it); nav.toast = null } }
 
@@ -197,7 +232,7 @@ private fun Root() {
             if (top != null && top !is Route.ConsultMode && top !is Route.Scan) {
                 TopAppBar(
                     title = { Text(top.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
-                    navigationIcon = { IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                    navigationIcon = { IconButton(onClick = { leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = c.background, titleContentColor = c.text, navigationIconContentColor = c.text),
                 )
             }
@@ -231,6 +266,9 @@ private fun Root() {
     ) { padding ->
         Box(Modifier.fillMaxSize().background(c.background)) {
             AnimatedContent(top ?: nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+                val key = if (screen is Tab) screen.name else "${screen::class.java.name}@${System.identityHashCode(screen)}"
+                DisposableEffect(key) { onDispose { if (screen is Route && screen !in nav.stack) places.removeState(key) } }
+                places.SaveableStateProvider(key) {
                 val sub = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
                 val tab = Modifier.fillMaxSize().statusBarsPadding()
                 when (screen) {
@@ -260,6 +298,11 @@ private fun Root() {
                     is Route.Emergency -> Box(sub) { EmergencyScreen(padding) }
                     else -> Unit
                 }
+                }
+                // Écran en train de disparaître : un second appui ne doit plus rien y déclencher (double enregistrement)
+                if (screen != (top ?: nav.tab)) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                })
             }
         }
     }

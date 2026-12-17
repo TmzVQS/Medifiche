@@ -28,6 +28,9 @@ import app.medifiche.ui.SecondaryButton
  * sans donner accès au reste de l'appli.
  */
 class EmergencyActivity : ComponentActivity() {
+    /** Rouverte depuis la notification : informations relues (allergies, traitements à jour). */
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); recreate() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

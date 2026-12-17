@@ -265,7 +265,7 @@ class Pdf(private val context: Context) {
 
         /** Encadré des allergies, toujours bien visible. */
         fun allergies(p: Person) {
-            val text = p.allergyList.joinToString(", ").ifEmpty { "Aucune allergie connue" }
+            val text = p.allergyList.joinToString(", ").ifEmpty { "Aucune allergie notée" }
             val lines = wrap(text, Styles.bodyBold, W - 2 * M - 110f)
             val h = 12f + lines.size * 14f
             ensure(h + 8f)

@@ -110,6 +110,18 @@ data class Treatment(
         return out
     }
 
+    /** Première prise prévue après [after] (exclu), même dans plusieurs mois ; null s'il n'y en a plus. */
+    fun nextAfter(after: LocalDateTime, maxDays: Int = 400): LocalDateTime? {
+        if (asNeeded || archived || doses.isEmpty()) return null
+        var day = maxOf(after.toLocalDate(), start)
+        repeat(maxDays) {
+            if (end != null && day.isAfter(end)) return null
+            if (scheduledOn(day)) doses.map { day.atTime(it.time) }.filter { it.isAfter(after) }.minOrNull()?.let { return it }
+            day = day.plusDays(1)
+        }
+        return null
+    }
+
     /** Unités prises en moyenne par jour (pour estimer la fin du stock). */
     val perDay: Double
         get() {

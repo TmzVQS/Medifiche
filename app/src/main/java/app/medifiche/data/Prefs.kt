@@ -31,6 +31,12 @@ class Prefs(context: Context, name: String = "medifiche") {
     var snoozeMin by int("snooze_min", 15)
     /** Rappel répété si la prise n'est pas notée (minutes, 0 = non). */
     var repeatMin by int("repeat_min", 30)
+    /** Les prises prévues jusqu'à cet instant ont déjà été rappelées (0 = jamais vérifié). */
+    var remindedUntil by long("reminded_until", 0L)
+    /** Rappels repoussés ou à répéter : « traitement:prise prévue:heure de sonnerie:numéro » (repris après un redémarrage). */
+    var pendingReminders: Set<String>
+        get() = sp.getStringSet("pending_reminders", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("pending_reminders", v) }
     var stockAlerts by bool("stock_alerts", true)
     var expiryAlerts by bool("expiry_alerts", true)
     var vaccineAlerts by bool("vaccine_alerts", true)

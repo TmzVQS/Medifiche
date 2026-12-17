@@ -1,5 +1,6 @@
 package app.medifiche.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,7 +101,7 @@ fun MedsScreen(padding: PaddingValues) {
     val current = list.filter { !it.archived && !it.asNeeded && (it.end == null || !it.end.isBefore(today)) }
     val asNeeded = list.filter { !it.archived && it.asNeeded && (it.end == null || !it.end.isBefore(today)) }
     val past = list.filter { it.archived || (it.end != null && it.end.isBefore(today)) }
-    var showPast by remember { mutableStateOf(false) }
+    var showPast by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -253,14 +254,14 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
 
         PrimaryButton("Modifier", { nav.push(Route.TreatmentEdit(TreatmentDraft(t))) }, icon = Icons.Default.Edit)
         SecondaryButton(if (t.archived) "Reprendre ce traitement" else "Arrêter ce traitement", {
-            app.repo.write { save(t.copy(archived = !t.archived, end = if (!t.archived) (t.end ?: LocalDate.now()) else null)) }
+            app.repo.write { save(t.copy(archived = !t.archived, end = if (!t.archived) minOf(t.end ?: nav.today, nav.today) else null)) }
             nav.toast = if (t.archived) "Traitement repris" else "Traitement arrêté : il reste dans l'historique"
         }, icon = if (t.archived) Icons.Default.Unarchive else Icons.Default.Archive)
         SecondaryButton("Supprimer", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
 
     if (stockPrompt) TextPrompt("Combien en reste-t-il ?", t.stock?.let { Fmt.num(it, 2) } ?: "", number = true,
-        hint = "En ${t.unit}s (par exemple 28).") { v ->
+        hint = "En ${if (t.unit.length <= 2) t.unit else t.unit + "s"} (par exemple 28).") { v ->
         stockPrompt = false
         if (v != null) app.repo.write { setStock(t.id, parseNum(v)) }
     }
@@ -279,8 +280,9 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
     val context = LocalContext.current
-    var advanced by remember { mutableStateOf(d.id != 0L && (d.prescriber.isNotBlank() || d.prescriptionEnd != null || d.reason.isNotBlank())) }
+    var advanced by rememberSaveable { mutableStateOf(d.id != 0L && (d.prescriber.isNotBlank() || d.prescriptionEnd != null || d.reason.isNotBlank())) }
     var error by remember { mutableStateOf<String?>(null) }
+    if (error != null) error = d.problem()
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,8 +322,7 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
                     }
                 }
                 TextButton({
-                    val last = d.doses.maxOfOrNull { it.time } ?: LocalTime.of(8, 0)
-                    d.doses.add(Dose(if (last.hour < 20) last.plusHours(4) else LocalTime.of(22, 0), d.doses.lastOrNull()?.qty ?: 1.0))
+                    d.doses.add(Dose(d.freeTime(), d.doses.lastOrNull()?.qty ?: 1.0))
                 }) { Icon(Icons.Default.Add, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text("Ajouter une prise dans la journée", color = c.accent) }
                 Spacer(Modifier.height(8.dp))
                 Text("Quels jours ?", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
@@ -393,10 +394,10 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
 
         error?.let { Text(it, color = c.bad, style = MaterialTheme.typography.bodyMedium) }
         PrimaryButton(if (d.id == 0L) "Ajouter le traitement" else "Enregistrer", {
-            if (d.name.isBlank()) { error = "Indiquez le nom du médicament."; return@PrimaryButton }
+            error = d.problem()
+            if (error != null) return@PrimaryButton
             val t = d.build()
             val id = app.repo.write { save(t) }
-            Reminders.reschedule(context)
             nav.toast = if (d.id == 0L) "${t.name} ajouté" else "Enregistré"
             nav.replace(Route.TreatmentView(id))
         })

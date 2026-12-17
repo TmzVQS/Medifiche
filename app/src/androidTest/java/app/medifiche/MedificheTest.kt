@@ -139,12 +139,13 @@ class MedificheTest {
     /** Rappel réel : l'alarme sonne, la notification apparaît, « Pris » la note et retire une unité du stock. */
     @Test fun c_reminderNotificationAndTake() {
         val p = app.db.persons().first { it.name == "Camille" }
-        val at = LocalDateTime.now().withSecond(0).withNano(0).plusMinutes(2)
+        val at = LocalDateTime.now().withSecond(0).withNano(0)
+        app.prefs.remindedUntil = ms(at) - 60_000
         val tid = app.db.save(Treatment(personId = p.id, name = "TEST RAPPEL", doses = listOf(Dose(at.toLocalTime(), 1.0)), start = at.toLocalDate().minusDays(1), stock = 10.0))
         try {
             val planned = ms(at)
             val r = ReminderReceiver()
-            r.onReceive(ctx, Intent(ctx, ReminderReceiver::class.java).setAction(Reminders.ACTION_DUE).putExtra(Reminders.EXTRA_TIME, planned))
+            r.onReceive(ctx, Intent(ctx, ReminderReceiver::class.java).setAction(Reminders.ACTION_DUE))
             val nm = ctx.getSystemService(NotificationManager::class.java)
             val id = Reminders.notificationId(tid, planned)
             var shown = false
@@ -165,6 +166,46 @@ class MedificheTest {
             assertNull(app.db.intakeAt(tid, planned))
         } finally {
             app.db.deleteTreatment(tid)
+        }
+    }
+
+    private fun shown(tid: Long, planned: Long, want: Boolean = true): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        repeat(20) { if (nm.activeNotifications.any { it.id == Reminders.notificationId(tid, planned) } == want) return want; Thread.sleep(100) }
+        return !want
+    }
+
+    /** Téléphone éteint à l'heure d'une prise : rappelée au démarrage, une seule fois, et seulement la dernière. */
+    @Test fun c2_missedDoses() {
+        val p = app.db.persons().first { it.name == "Camille" }
+        val now = LocalDateTime.now().withSecond(0).withNano(0)
+        val a = now.minusMinutes(30); val b = now.minusMinutes(10)
+        val before = app.prefs.remindedUntil
+        val tid = app.db.save(Treatment(personId = p.id, name = "TEST OUBLI", doses = listOf(Dose(a.toLocalTime()), Dose(b.toLocalTime())), start = now.toLocalDate().minusDays(2)))
+        try {
+            app.prefs.remindedUntil = ms(now.minusHours(2))
+            Reminders.sync(ctx)
+            assertTrue(shown(tid, ms(b)))
+            assertTrue("deux doses rappelées d'un coup", !shown(tid, ms(a), false))
+            // Répétition gardée pour le prochain redémarrage
+            assertTrue(app.prefs.pendingReminders.any { it.startsWith("$tid:${ms(b)}:") })
+            Reminders.restoreLater(ctx)
+            assertEquals(1, app.prefs.pendingReminders.count { it.startsWith("$tid:") })
+            // Déjà rappelée : pas une seconde fois
+            Reminders.dismiss(ctx, tid, ms(b))
+            assertTrue(app.prefs.pendingReminders.none { it.startsWith("$tid:") })
+            Reminders.sync(ctx)
+            Thread.sleep(500)
+            assertTrue(!shown(tid, ms(b), false))
+            // Traitement arrêté pendant qu'un rappel est affiché : le rappel disparaît
+            app.prefs.remindedUntil = ms(now.minusHours(2))
+            Reminders.sync(ctx)
+            assertTrue(shown(tid, ms(b)))
+            app.db.save(app.db.treatment(tid)!!.copy(archived = true))
+            Reminders.clean(ctx)
+            assertTrue(!shown(tid, ms(b), false))
+        } finally {
+            app.db.deleteTreatment(tid); Reminders.dismiss(ctx, tid, ms(a)); Reminders.dismiss(ctx, tid, ms(b)); app.prefs.remindedUntil = before
         }
     }
 
@@ -192,5 +233,26 @@ class MedificheTest {
             assertEquals(30, d.unitsPerBox)
             assertTrue(app.bdpm.search("doli 1000").isNotEmpty())
         }
+    }
+
+    /** Recherche par substance, et base d'une version précédente complétée sans nouveau téléchargement. */
+    @Test fun f_searchBySubstance() {
+        if (app.bdpm.installed) return // vraie base : vérifiée à la main
+        val n = app.bdpm.import(
+            "60001\tDOLIPRANE 1000 mg, comprimé\tcomprimé\torale\tAutorisation active\tNationale\tCommercialisée\t\t\t\tOPELLA\tNon\n" +
+                "60002\tADVIL 200 mg, comprimé\tcomprimé\torale\tAutorisation active\tNationale\tCommercialisée\t\t\t\tPFIZER\tNon\n",
+            "60001\t1234567\tplaquette(s) de 8 comprimé(s)\tx\tx\tx\t3400912345678\n",
+            "60001\tcomprimé\t1\tPARACÉTAMOL\t1000 mg\tun comprimé\tSA\n60002\tcomprimé\t2\tIBUPROFÈNE\t200 mg\tun comprimé\tSA\n",
+        )
+        assertEquals(2, n)
+        app.prefs.bdpmCount = n
+        try {
+            assertEquals(listOf("DOLIPRANE 1000 mg"), app.bdpm.search("paracetamol").map { it.shortName })
+            assertEquals(listOf("ADVIL 200 mg"), app.bdpm.search("ibuprofène").map { it.shortName })
+            assertEquals(listOf("DOLIPRANE 1000 mg"), app.bdpm.search("doli 1000").map { it.shortName })
+            // Réponse tronquée : la base en place est gardée
+            assertTrue(runCatching { app.bdpm.import("", "", "", atLeast = 1000) }.isFailure)
+            assertEquals(1, app.bdpm.search("doliprane").size)
+        } finally { app.prefs.bdpmCount = 0 }
     }
 }

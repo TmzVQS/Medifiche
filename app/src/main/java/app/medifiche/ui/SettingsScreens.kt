@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
@@ -93,7 +95,8 @@ fun SettingsScreen(padding: PaddingValues) {
         if (ok) {
             app.db.deleteAll()
             app.prefs.onboarded = false
-            EmergencyCard.hide(context)
+            app.prefs.pendingReminders = emptySet()
+            androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
             app.repo.changed()
             nav.home(Tab.HOME)
             (context as? android.app.Activity)?.recreate()
@@ -128,6 +131,8 @@ private fun RemindersPage() {
     val app = LocalApp.current
     val c = Palette.colors
     val context = LocalContext.current
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
     val p = app.prefs
     var on by remember { mutableStateOf(p.remindersOn) }
     var snooze by remember { mutableStateOf(p.snoozeMin) }
@@ -138,7 +143,7 @@ private fun RemindersPage() {
     var visit by remember { mutableStateOf(p.visitAlerts) }
     MvCard {
         SwitchRow("Rappels de prise", "Une notification à l'heure de chaque prise, avec « Pris », « Plus tard » et « Sauter »", on) {
-            on = it; p.remindersOn = it; Reminders.reschedule(context)
+            on = it; p.remindersOn = it; Reminders.sync(context, window = 0)
         }
         Spacer(Modifier.height(6.dp))
         Text("« Plus tard » repousse de", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
@@ -173,7 +178,10 @@ private fun RemindersPage() {
         TextButton({
             runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
         }) { Text("Réglages des notifications", color = c.accent) }
-        TextButton({ Reminders.dailyCheck(context, force = true) }) { Text("Vérifier les alertes maintenant", color = c.accent) }
+        TextButton({ scope.launch {
+            val n = withContext(Dispatchers.IO) { Reminders.dailyCheck(context, force = true) }
+            nav.toast = when { n == 0 -> "Aucune alerte en ce moment"; !Reminders.canNotify(context) -> "Notifications non autorisées"; n == 1 -> "1 alerte envoyée"; else -> "$n alertes envoyées" }
+        } }) { Text("Vérifier les alertes maintenant", color = c.accent) }
     }
 }
 
@@ -400,7 +408,7 @@ private fun BackupPage() {
                         r.onSuccess {
                             restoreUri = null; hasPw = b.hasPassword; editPw = !hasPw
                             note = "Sauvegarde du ${backupAgo(it.created)} restaurée (${it.rows} éléments)."
-                            Reminders.reschedule(context); EmergencyCard.show(context)
+                            EmergencyCard.show(context)
                         }.onFailure { note = (it as? BackupException)?.message ?: "Restauration impossible : ${it.message}" }
                     }
                 }) { Text("Restaurer") }

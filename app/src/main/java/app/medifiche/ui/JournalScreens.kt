@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,7 +69,7 @@ fun JournalScreen(padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
     val personId by app.prefs.person.collectAsState()
-    var days by remember { mutableStateOf(30) }
+    var days by rememberSaveable { mutableStateOf(30) }
     val data by load(personId, days) {
         val me = repo.current() ?: return@load null
         val to = LocalDate.now()
@@ -189,7 +191,7 @@ fun DayBars(perDay: Map<LocalDate, Int>, from: LocalDate, to: LocalDate, height:
 fun SymptomScreen(personId: Long, name: String, padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
-    var days by remember { mutableStateOf(90) }
+    var days by rememberSaveable { mutableStateOf(90) }
     val data by load(personId, name, days) {
         val p = repo.person(personId) ?: return@load null
         val to = LocalDate.now()
@@ -260,7 +262,7 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
                         Text("${d.intensity}/10", style = MaterialTheme.typography.headlineSmall, color = c.text, fontWeight = FontWeight.Bold)
                     }
                     Text(intensityWord(d.intensity).replaceFirstChar { it.uppercase() }, color = c.textSecondary)
-                    Slider(d.intensity.toFloat(), { d.intensity = it.toInt() }, valueRange = 0f..10f, steps = 9,
+                    Slider(d.intensity.toFloat(), { d.intensity = it.roundToInt() }, valueRange = 0f..10f, steps = 9,
                         colors = SliderDefaults.colors(thumbColor = intensityColor(d.intensity.coerceAtLeast(2)), activeTrackColor = intensityColor(d.intensity.coerceAtLeast(2))))
                 }
                 MvCard {

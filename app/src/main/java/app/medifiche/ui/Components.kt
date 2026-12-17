@@ -216,11 +216,21 @@ fun SwitchRow(title: String, sub: String? = null, checked: Boolean, onChange: (B
     }
 }
 
+/** Un double appui ne compte que pour un (pas deux enregistrements, pas deux PDF). */
+@Composable
+private fun once(onClick: () -> Unit): () -> Unit {
+    val last = remember { longArrayOf(0L) }
+    return {
+        val t = android.os.SystemClock.uptimeMillis()
+        if (t - last[0] > 400) { last[0] = t; onClick() }
+    }
+}
+
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
     val c = Palette.colors
     Button(
-        onClick, modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
+        once(onClick), modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
@@ -232,7 +242,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, color: Color? = null) {
     val c = Palette.colors
     OutlinedButton(
-        onClick, modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp),
+        once(onClick), modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color ?: c.text),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
     ) {

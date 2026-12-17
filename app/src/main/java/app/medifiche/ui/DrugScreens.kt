@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.medifiche.BuildConfig
 
 import android.Manifest
@@ -98,9 +100,9 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val c = Palette.colors
-    var q by remember { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
     val bdState by app.bdpm.state.collectAsState()
-    val results by load(q, bdState.running) { if (q.trim().length >= 2) bdpm.search(q) else emptyList() }
+    val found by load(q, bdState.running) { q to if (q.trim().length >= 2) bdpm.search(q) else emptyList() }
     // Relu à chaque changement d'état du téléchargement
     val installed = bdState.let { app.bdpm.installed }
 
@@ -130,7 +132,7 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
                 Text("Sans les informations de la base (préparation, médicament étranger, complément…)", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
-        val list = results ?: emptyList()
+        val list = found?.second ?: emptyList()
         if (list.isNotEmpty()) item {
             MvCard {
                 list.forEach { d ->
@@ -140,7 +142,7 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
                         onClick = { picked(DrugPick(d, null, d.shortName)) })
                 }
             }
-        } else if (q.trim().length >= 2 && installed) item { EmptyHint("Aucun résultat", "Vérifiez l'orthographe, ou cherchez la substance (paracétamol…).") }
+        } else if (q.trim().length >= 2 && installed && found?.first == q) item { EmptyHint("Aucun résultat", "Vérifiez l'orthographe, ou cherchez la substance (paracétamol…).") }
         item {
             Text("Source : base de données publique des médicaments (ANSM). Médifiche ne donne aucun conseil de traitement : suivez l'ordonnance et la notice.",
                 style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp))
@@ -262,6 +264,11 @@ fun ScanScreen(r: Route.Scan) {
     val done = remember { AtomicBoolean(false) }
 
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
+    LifecycleResumeEffect(Unit) {
+        granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        torch = false // la lampe s'éteint avec l'appareil photo quand on quitte l'appli
+        onPauseOrDispose { }
+    }
     LaunchedEffect(granted) { if (granted) { delay(9000); if (!done.get()) hint = "Rapprochez ou éloignez un peu la boîte, avec assez de lumière" } }
 
     fun found(code: BoxCode) {
@@ -291,7 +298,11 @@ fun ScanScreen(r: Route.Scan) {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("L'appareil photo sert à lire le code de la boîte. Rien n'est enregistré ni envoyé.", color = Color.White, style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(16.dp))
-                if (asked) PrimaryButton("Autoriser l'appareil photo", { perm.launch(Manifest.permission.CAMERA) })
+                if (asked) PrimaryButton("Autoriser l'appareil photo", {
+                    // Refusé deux fois : Android ne redemande plus, il faut passer par les réglages
+                    if ((context as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false) openAppSettings(context)
+                    else perm.launch(Manifest.permission.CAMERA)
+                })
             }
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -342,8 +353,13 @@ private fun CameraPreview(onCamera: (Camera) -> Unit, onText: (String) -> Unit) 
             val provider = future.get()
             val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
             val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            var last = 0L
             analysis.setAnalyzer(executor) { img ->
                 try {
+                    // 8 lectures par seconde suffisent pour un code tenu devant l'appareil : 4 fois moins de calcul
+                    val t = android.os.SystemClock.elapsedRealtime()
+                    if (t - last < 120) return@setAnalyzer
+                    last = t
                     val plane = img.planes[0]
                     val buf = plane.buffer
                     val rowStride = plane.rowStride

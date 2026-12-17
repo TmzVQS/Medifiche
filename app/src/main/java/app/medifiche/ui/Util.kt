@@ -22,13 +22,18 @@ fun share(context: Context, f: File?, mime: String, text: String? = null, subjec
     if (text != null) i.putExtra(Intent.EXTRA_TEXT, text)
     if (subject != null) i.putExtra(Intent.EXTRA_SUBJECT, subject)
     if (!email.isNullOrBlank()) i.putExtra(Intent.EXTRA_EMAIL, arrayOf(email))
-    context.startActivity(Intent.createChooser(i, "Envoyer avec…"))
+    runCatching { context.startActivity(Intent.createChooser(i, "Envoyer avec…")) }
 }
 
 /** Ouvre un PDF dans le lecteur du téléphone (ou propose de le partager). */
 fun openPdf(context: Context, f: File) {
     val i = Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(context, f), "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try { context.startActivity(i) } catch (_: ActivityNotFoundException) { share(context, f, "application/pdf") }
+}
+
+/** Page de Médifiche dans les réglages d'Android (autorisation refusée pour de bon). */
+fun openAppSettings(context: Context) {
+    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
 }
 
 fun openUrl(context: Context, url: String) {

@@ -1,5 +1,6 @@
 package app.medifiche.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,7 +55,7 @@ fun PharmacyScreen(padding: PaddingValues) {
     val c = Palette.colors
     val context = LocalContext.current
     val items by load { db.pharmacy() }
-    var filter by remember { mutableStateOf(PharmaFilter.ALL) }
+    var filter by rememberSaveable { mutableStateOf(PharmaFilter.ALL) }
     val list = items ?: return
     val today = LocalDate.now()
     fun soon(p: PharmacyItem) = p.expiry != null && ChronoUnit.DAYS.between(today, p.expiry) <= 60

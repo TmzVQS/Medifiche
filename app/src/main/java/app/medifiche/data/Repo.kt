@@ -11,7 +11,9 @@ import java.time.temporal.ChronoUnit
 /** Une prise prévue un jour donné, avec ce qui a été noté. */
 data class DoseSlot(val treatment: Treatment, val at: LocalDateTime, val dose: Dose, val intake: Intake?) {
     val plannedMs: Long get() = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val late: Boolean get() = intake == null && at.isBefore(LocalDateTime.now().minusMinutes(60))
+    /** À noter sous ce même instant : celui de la prise déjà notée, si l'heure du traitement a changé depuis. */
+    val noteAs: Long get() = intake?.planned ?: plannedMs
+    fun lateAt(now: LocalDateTime): Boolean = intake == null && at.isBefore(now.minusMinutes(60))
 }
 
 /** Une chose à faire ou à surveiller (écran d'accueil et notifications). */
@@ -50,13 +52,32 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
         val from = day.atStartOfDay()
         val to = day.plusDays(1).atStartOfDay()
         val intakes = db.intakes(personId, from.atZone(zone).toInstant().toEpochMilli(), to.atZone(zone).toInstant().toEpochMilli())
-            .filter { it.planned > 0 }.associateBy { it.treatmentId to it.planned }
+            .filter { it.planned > 0 }.groupBy { it.treatmentId }
         return db.treatments(personId, withArchived = false).flatMap { t ->
-            t.occurrences(from, to).map { (at, dose) ->
-                val ms = at.atZone(zone).toInstant().toEpochMilli()
-                DoseSlot(t, at, dose, intakes[t.id to ms])
-            }
+            val occ = t.occurrences(from, to)
+            val noted = matchIntakes(occ.map { it.first.atZone(zone).toInstant().toEpochMilli() }, intakes[t.id].orEmpty(), SAME_DOSE_MS)
+            occ.mapIndexed { i, (at, dose) -> DoseSlot(t, at, dose, noted[i]) }
         }.sortedWith(compareBy({ it.at }, { it.treatment.name.lowercase() }))
+    }
+
+    companion object {
+        /** Une prise notée dont l'heure a été changée ensuite (8 h → 9 h) reste la même prise, jusqu'à 3 h d'écart. */
+        const val SAME_DOSE_MS = 3 * 3600_000L
+
+        /**
+         * Associe les prises notées aux heures prévues : même heure d'abord, puis la plus proche à moins de [maxGap].
+         * Sans cela, changer l'heure d'un traitement ferait réclamer une prise déjà avalée.
+         */
+        fun matchIntakes(planned: List<Long>, intakes: List<Intake>, maxGap: Long): List<Intake?> {
+            val out = arrayOfNulls<Intake>(planned.size)
+            val left = intakes.toMutableList()
+            planned.forEachIndexed { i, ms -> left.firstOrNull { it.planned == ms }?.let { out[i] = it; left.remove(it) } }
+            if (left.isNotEmpty()) planned.indices.filter { out[it] == null }
+                .flatMap { i -> left.map { Triple(kotlin.math.abs(it.planned - planned[i]), i, it) } }
+                .filter { it.first <= maxGap }.sortedBy { it.first }
+                .forEach { (_, i, k) -> if (out[i] == null && left.remove(k)) out[i] = k }
+            return out.toList()
+        }
     }
 
     /** Prises « si besoin » notées un jour. */
