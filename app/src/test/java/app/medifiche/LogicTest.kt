@@ -181,7 +181,7 @@ class LogicTest {
             Entry(personId = 1, time = ms(5, 9), kind = EntryKind.MEASURE, name = "temp", value = 38.4),
         )
         val ibu = Treatment(id = 5, personId = 1, name = "Ibuprofène", asNeeded = true, start = from)
-        val daily = Treatment(id = 6, personId = 1, name = "Levothyrox", doses = listOf(Dose(LocalTime.of(7, 0))), start = from)
+        val daily = Treatment(id = 6, personId = 1, name = "Levothyrox", doses = listOf(Dose(LocalTime.of(7, 0))), start = from.minusDays(1))
         val intakes = listOf(
             Intake(treatmentId = 5, personId = 1, planned = 0, time = ms(9, 10), status = IntakeStatus.TAKEN, qty = 1.0),
             Intake(treatmentId = 5, personId = 1, planned = 0, time = ms(12, 10), status = IntakeStatus.TAKEN, qty = 1.0),

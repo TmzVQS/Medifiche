@@ -183,22 +183,33 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
         return n
     }
 
-    /** Recherche par nom ou substance (début de mots, sans accents ni majuscules), médicaments commercialisés d'abord. */
-    fun search(text: String, limit: Int = 40): List<Drug> {
+    /** Recherche par nom (début de mots, sans accents ni majuscules), médicaments commercialisés d'abord. */
+    fun search(text: String, limit: Int = 40): List<Drug> = find(text, limit, "norm LIKE ? OR norm LIKE ?", 2)
+
+    /** Autres médicaments contenant cette substance (« paracétamol » → Doliprane), commercialisés seulement. */
+    fun withSubstance(text: String, limit: Int = 150): List<Drug> {
+        val byName = search(text, 1000).map { it.cis }.toSet()
+        return find(text, limit + byName.size,
+            "norm LIKE ? OR norm LIKE ? OR cis IN (SELECT cis FROM compo WHERE substance IN (SELECT substance FROM subs WHERE norm LIKE ? OR norm LIKE ?))", 4, "marketed = 1 AND ")
+            .filter { it.cis !in byName }.take(limit)
+    }
+
+    /** [test] : condition répétée pour chaque mot, avec [n] paramètres (début du nom, début d'un mot…). */
+    private fun find(text: String, limit: Int, test: String, n: Int, also: String = ""): List<Drug> {
         val q = norm(text).trim()
         if (q.length < 2 || !installed) return emptyList()
         val words = q.split(' ').filter { it.isNotBlank() }
-        val where = words.joinToString(" AND ") {
-            "(norm LIKE ? OR norm LIKE ? OR cis IN (SELECT cis FROM compo WHERE substance IN (SELECT substance FROM subs WHERE norm LIKE ? OR norm LIKE ?)))"
-        }
-        val args = words.flatMap { listOf("$it%", "% $it%", "$it%", "% $it%") }.toTypedArray()
+        val args = words.flatMap { w -> List(n) { if (it % 2 == 0) "$w%" else "% $w%" } }.toTypedArray()
         return helper.readableDatabase.rawQuery(
-            "SELECT cis, name, form, routes, holder, marketed FROM drugs WHERE $where ORDER BY marketed DESC, (norm LIKE ?) DESC, (norm LIKE ?) DESC, name LIMIT $limit",
-            args + "${words.first()}%" + "% ${words.first()}%",
+            "SELECT cis, name, form, routes, holder, marketed FROM drugs WHERE $also${words.joinToString(" AND ") { "($test)" }} " +
+                "ORDER BY marketed DESC, (norm LIKE ?) DESC, name LIMIT $limit",
+            args + "${words.first()}%",
         ).use { c ->
             buildList { while (c.moveToNext()) add(Drug(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getInt(5) == 1)) }
-        }.map { it.copy(substances = substances(it.cis)) }
+        }
     }
+
+    fun withSubstances(list: List<Drug>) = list.map { it.copy(substances = substances(it.cis)) }
 
     fun byCis(cis: String): Drug? = helper.readableDatabase.rawQuery(
         "SELECT cis, name, form, routes, holder, marketed FROM drugs WHERE cis = ?", arrayOf(cis),
@@ -233,8 +244,10 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             val text = listOf(s, c.getString(1).orEmpty().trim()).filter { it.isNotEmpty() }.joinToString(" ")
             if (c.getString(2) == "FT") ft += text else sa += text
         }
-        // « FT » (fraction thérapeutique) décrit mieux la dose réelle quand elle existe
-        (ft.ifEmpty { sa }).distinct()
+        // « FT » (fraction thérapeutique) décrit mieux la dose réelle, mais seulement si chaque substance en a une :
+        // sinon une association (codéine + paracétamol) perdrait le paracétamol
+        val full = sa.distinct(); val real = ft.distinct()
+        if (real.size >= full.size) real else full
     }
 
     companion object {

@@ -99,7 +99,11 @@ class Nav : androidx.lifecycle.ViewModel() {
     fun push(r: Route) { stack += r }
     fun pop(): Boolean = if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); true } else false
     /** Remplace l'écran du dessus (après « Enregistrer » : on montre le résultat). */
-    fun replace(r: Route) { if (stack.isNotEmpty()) stack[stack.lastIndex] = r else stack += r }
+    fun replace(r: Route) {
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+        // On modifiait la fiche déjà ouverte dessous : on y revient, sans l'empiler deux fois
+        if (stack.lastOrNull() != r) stack += r
+    }
     fun home(t: Tab) { stack.clear(); tab = t }
 }
 

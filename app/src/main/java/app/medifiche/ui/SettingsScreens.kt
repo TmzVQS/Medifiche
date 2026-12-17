@@ -407,7 +407,7 @@ private fun BackupPage() {
                         running = false
                         r.onSuccess {
                             restoreUri = null; hasPw = b.hasPassword; editPw = !hasPw
-                            note = "Sauvegarde du ${backupAgo(it.created)} restaurée (${it.rows} éléments)."
+                            note = "Sauvegarde restaurée : faite ${backupAgo(it.created)}, ${it.rows} éléments."
                             EmergencyCard.show(context)
                         }.onFailure { note = (it as? BackupException)?.message ?: "Restauration impossible : ${it.message}" }
                     }

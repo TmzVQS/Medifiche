@@ -91,7 +91,7 @@ class Pdf(private val context: Context) {
                     else -> "–"
                 }
                 w.row(listOf(t.name + if (t.substances.isNotBlank()) " – ${t.substances}" else "", t.scheduleText(), Fmt.monthYear(t.start), period),
-                    widths, shaded = i % 2 == 1, wrapFirst = true)
+                    widths, shaded = i % 2 == 1)
             }
         }
 
@@ -113,7 +113,7 @@ class Pdf(private val context: Context) {
             w.section("Journal détaillé" + if (s.entries.size > MAX_LOG) " (les $MAX_LOG plus récents sur ${s.entries.size})" else "", 50f)
             val widths = floatArrayOf(92f, 112f, 78f, 233f)
             w.row(listOf("Quand", "Quoi", "Valeur", "Détails"), widths, header = true)
-            log.forEachIndexed { i, e -> w.row(logRow(e), widths, shaded = i % 2 == 1, wrapLast = true) }
+            log.forEachIndexed { i, e -> w.row(logRow(e), widths, shaded = i % 2 == 1) }
         }
 
         w.section("Notes du médecin", 90f)
@@ -162,7 +162,7 @@ class Pdf(private val context: Context) {
             w.row(listOf("Médicament", "Posologie", "Depuis", "Prescrit par"), widths, header = true)
             cur.forEachIndexed { i, t ->
                 w.row(listOf(t.name + if (t.substances.isNotBlank()) " – ${t.substances}" else "", t.scheduleText(), Fmt.monthYear(t.start),
-                    t.prescriber.ifBlank { "–" }), widths, shaded = i % 2 == 1, wrapFirst = true)
+                    t.prescriber.ifBlank { "–" }), widths, shaded = i % 2 == 1)
             }
         }
         if (past.isNotEmpty()) {
@@ -304,20 +304,23 @@ class Pdf(private val context: Context) {
         }
 
         fun keyValue(k: String, v: String) {
-            ensure(15f)
-            canvas.drawText(k, M, y + 10f, Styles.label)
-            canvas.drawText(clip(v, Styles.body, W - 2 * M - 130f), M + 130f, y + 10f, Styles.body)
-            y += 15f
+            wrap(v, Styles.body, W - 2 * M - 130f).ifEmpty { listOf("") }.forEachIndexed { i, l ->
+                ensure(15f)
+                if (i == 0) canvas.drawText(k, M, y + 10f, Styles.label)
+                canvas.drawText(l, M + 130f, y + 10f, Styles.body)
+                y += 15f
+            }
         }
 
         fun line() { ensure(22f); y += 20f; canvas.drawLine(M, y, W - M, y, Styles.grid) }
 
-        /** Ligne de tableau ; [wrapFirst] / [wrapLast] : la première / dernière colonne peut tenir sur plusieurs lignes. */
-        fun row(cells: List<String>, widths: FloatArray, header: Boolean = false, shaded: Boolean = false, wrapFirst: Boolean = false, wrapLast: Boolean = false) {
+        /** Ligne de tableau : chaque case prend autant de lignes qu'il faut. */
+        fun row(cells: List<String>, widths: FloatArray, header: Boolean = false, shaded: Boolean = false) {
             val paint = if (header) Styles.tableHead else Styles.table
+            // Rien n'est coupé en silence : une posologie ou une note longue passe à la ligne
             val wrapped = cells.mapIndexed { i, t ->
-                if ((wrapFirst && i == 0) || (wrapLast && i == cells.lastIndex)) wrap(t, paint, widths[i] - 8f).take(3).ifEmpty { listOf("") }
-                else listOf(clip(t, paint, widths[i] - 8f))
+                if (header) listOf(clip(t, paint, widths[i] - 8f))
+                else wrap(t, paint, widths[i] - 8f).ifEmpty { listOf("") }.let { l -> if (l.size > 25) l.take(24) + "…" else l }
             }
             val n = wrapped.maxOf { it.size }
             val h = 6f + n * 10.5f
@@ -380,10 +383,12 @@ class Pdf(private val context: Context) {
             c.drawRect(M, y, M + cw, y + 18f, Styles.fill(Styles.ALERT))
             c.drawText("URGENCE MÉDICALE", M + 8f, y + 13f, Styles.cardHead)
             var ty = y + 30f
-            for ((k, v) in EmergencyCard.lines(p, treatments).take(7)) {
-                c.drawText(clip("$k : $v", Styles.cardText, cw - 90f), M + 8f, ty, Styles.cardText)
-                ty += 11f
-            }
+            // Le vital d'abord, sur plusieurs lignes s'il le faut : une allergie coupée ne sert à rien
+            val first = listOf("Nom", "Allergies", "Groupe sanguin", "Contact d'urgence", "Traitements", "Antécédents")
+            val all = EmergencyCard.lines(p, treatments).sortedBy { (k, _) -> first.indexOf(k).let { if (it < 0) first.size else it } }
+                .flatMap { (k, v) -> wrap("$k : $v", Styles.cardText, cw - 94f) }
+            val room = 11
+            (if (all.size <= room) all else all.take(room - 1) + "… suite dans le QR code").forEach { l -> c.drawText(l, M + 8f, ty, Styles.cardText); ty += 11f }
             val qr: Bitmap = EmergencyCard.qr(EmergencyCard.text(p, treatments), 300)
             c.drawBitmap(qr, null, RectF(M + cw - 80f, y + 26f, M + cw - 6f, y + 100f), null)
             // Dos de la carte

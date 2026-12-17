@@ -247,8 +247,8 @@ class MedificheTest {
         assertEquals(2, n)
         app.prefs.bdpmCount = n
         try {
-            assertEquals(listOf("DOLIPRANE 1000 mg"), app.bdpm.search("paracetamol").map { it.shortName })
-            assertEquals(listOf("ADVIL 200 mg"), app.bdpm.search("ibuprofène").map { it.shortName })
+            assertEquals(listOf("DOLIPRANE 1000 mg"), app.bdpm.withSubstance("paracetamol").map { it.shortName })
+            assertEquals(listOf("ADVIL 200 mg"), app.bdpm.withSubstance("ibuprofène").map { it.shortName })
             assertEquals(listOf("DOLIPRANE 1000 mg"), app.bdpm.search("doli 1000").map { it.shortName })
             // Réponse tronquée : la base en place est gardée
             assertTrue(runCatching { app.bdpm.import("", "", "", atLeast = 1000) }.isFailure)

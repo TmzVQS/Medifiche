@@ -131,8 +131,10 @@ data class ConsultSummary(
                     val byDay = mine.filter { it.planned > 0 }.groupBy { day(it.planned) }
                     val notes = occ.groupBy({ it.first.toLocalDate() }, { it.first.atZone(zone).toInstant().toEpochMilli() })
                         .flatMap { (d, ms) -> byDay[d]?.let { Repo.matchIntakes(ms, it, Long.MAX_VALUE).filterNotNull() }.orEmpty() }
+                    // Le premier jour, ce qui n'est pas noté n'est pas un oubli : traitement ajouté ou commencé en cours de journée
+                    val firstDay = occ.count { it.first.toLocalDate() == t.start } - notes.count { day(it.planned) == t.start }
                     val extra = mine.filter { it.planned == 0L && it.status == IntakeStatus.TAKEN }
-                    Adherence(t, occ.size, notes.count { it.status == IntakeStatus.TAKEN }, notes.count { it.status == IntakeStatus.SKIPPED },
+                    Adherence(t, occ.size - firstDay.coerceAtLeast(0), notes.count { it.status == IntakeStatus.TAKEN }, notes.count { it.status == IntakeStatus.SKIPPED },
                         extra.size, extra.map { day(it.time) }.distinct().size, extra.sumOf { it.qty })
                 }
             }.sortedWith(compareBy<Adherence> { it.treatment.asNeeded }.thenBy { it.treatment.name.lowercase() })

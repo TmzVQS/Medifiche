@@ -102,7 +102,10 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
     val c = Palette.colors
     var q by rememberSaveable { mutableStateOf("") }
     val bdState by app.bdpm.state.collectAsState()
-    val found by load(q, bdState.running) { q to if (q.trim().length >= 2) bdpm.search(q) else emptyList() }
+    val found by load(q, bdState.running) {
+        val ok = q.trim().length >= 2
+        Triple(q, if (ok) bdpm.withSubstances(bdpm.search(q)) else emptyList(), if (ok) bdpm.withSubstances(bdpm.withSubstance(q)) else emptyList())
+    }
     // Relu à chaque changement d'état du téléchargement
     val installed = bdState.let { app.bdpm.installed }
 
@@ -133,16 +136,24 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
             }
         }
         val list = found?.second ?: emptyList()
-        if (list.isNotEmpty()) item {
+        val others = found?.third ?: emptyList()
+        // Par paquets de 10 : seuls ceux à l'écran sont dessinés
+        fun cards(drugs: List<Drug>) = items(drugs.chunked(10).size) { i ->
             MvCard {
-                list.forEach { d ->
+                drugs.chunked(10)[i].forEach { d ->
                     RowItem(d.shortName, listOf(d.form, d.substances.joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ") +
                         if (!d.marketed) " · plus commercialisé" else "",
                         Icons.Default.Medication, iconTint = if (d.marketed) null else c.textSecondary,
                         onClick = { picked(DrugPick(d, null, d.shortName)) })
                 }
             }
-        } else if (q.trim().length >= 2 && installed && found?.first == q) item { EmptyHint("Aucun résultat", "Vérifiez l'orthographe, ou cherchez la substance (paracétamol…).") }
+        }
+        cards(list)
+        if (others.isNotEmpty()) {
+            item { SectionTitle(if (list.isEmpty()) "Contiennent cette substance" else "Autres noms, même substance") }
+            cards(others)
+        }
+        if (list.isEmpty() && others.isEmpty() && q.trim().length >= 2 && installed && found?.first == q) item { EmptyHint("Aucun résultat", "Vérifiez l'orthographe, ou cherchez la substance (paracétamol…).") }
         item {
             Text("Source : base de données publique des médicaments (ANSM). Médifiche ne donne aucun conseil de traitement : suivez l'ordonnance et la notice.",
                 style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp))
