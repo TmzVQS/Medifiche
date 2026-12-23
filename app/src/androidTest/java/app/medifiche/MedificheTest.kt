@@ -36,6 +36,12 @@ import java.time.ZoneId
 class MedificheTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val app = ctx.applicationContext as MedificheApp
+
+    // Sur un appareil neuf, Android 13+ refuse les notifications tant qu'on n'a pas dit « Autoriser » (l'appli le demande à l'accueil)
+    @org.junit.Before fun allowNotifications() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS").close()
+        Thread.sleep(300)
+    }
     private val zone = ZoneId.systemDefault()
     private fun ms(t: LocalDateTime) = t.atZone(zone).toInstant().toEpochMilli()
 
