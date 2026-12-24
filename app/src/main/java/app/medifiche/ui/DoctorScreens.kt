@@ -102,10 +102,8 @@ fun DoctorScreen(padding: PaddingValues) {
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Fiche 7 jours", Icons.Default.PictureAsPdf, Modifier.weight(1f)) { nav.push(Route.QuickSheet(me.id, 7)) }
-                ActionTile("Fiche 30 jours", Icons.Default.PictureAsPdf, Modifier.weight(1f)) { nav.push(Route.QuickSheet(me.id, 30)) }
-                ActionTile("Montrer au médecin", Icons.Default.PresentToAll, Modifier.weight(1f)) { nav.push(Route.ConsultMode(null, me.id, 30)) }
+            MvCard {
+                RowItem("Voir ma fiche maintenant", "Sans rendez-vous : le résumé des derniers jours, à montrer ou à envoyer.", Icons.Default.PresentToAll) { nav.push(Route.QuickSheet(me.id, 30)) }
             }
         }
         if (upcoming.isNotEmpty()) {
@@ -140,8 +138,13 @@ fun VisitEditScreen(d: VisitDraft, padding: PaddingValues) {
     val persons by load { db.persons() }
     var newQ by remember { mutableStateOf("") }
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        PrimaryButton(if (d.id == 0L) "Préparer la fiche" else "Enregistrer", {
+            if (newQ.isNotBlank()) { d.questions.add(newQ.trim()); newQ = "" }
+            val id = app.repo.write { save(d.build()) }
+            nav.replace(Route.VisitView(id))
+        })
+    }) {
         persons?.let { ps -> if (ps.size > 1) PersonChips(ps, d.personId) { d.personId = it } }
         MvCard {
             Text("Pourquoi consultez-vous ?", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -163,6 +166,7 @@ fun VisitEditScreen(d: VisitDraft, padding: PaddingValues) {
             Field(newQ, { newQ = it }, "Ajouter une question", placeholder = "Est-ce que je peux continuer le sport ?", trailing = {
                 IconButton({ if (newQ.isNotBlank()) { d.questions.add(newQ.trim()); newQ = "" } }) { Icon(Icons.Default.Add, "Ajouter", tint = c.accent) }
             })
+            Text("Idées, à toucher pour les ajouter", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
             ChipFlow {
                 listOf("Faut-il faire des examens ?", "Combien de temps dure le traitement ?", "Quels effets indésirables surveiller ?", "Quand revenir vous voir ?")
                     .filter { it !in d.questions }.forEach { q -> Chip(q, false, { d.questions.add(q) }) }
@@ -178,7 +182,7 @@ fun VisitEditScreen(d: VisitDraft, padding: PaddingValues) {
             }
             Spacer(Modifier.height(8.dp))
             Field(d.doctor, { d.doctor = it }, "Médecin", placeholder = "Dr Martin")
-            Spacer(Modifier.height(8.dp))
+            Text("Spécialité (facultatif)", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
             ChipFlow { Suggestions.specialties.take(8).forEach { s -> Chip(s, d.specialty == s, { d.specialty = if (d.specialty == s) "" else s }) } }
         }
         MvCard {
@@ -194,11 +198,6 @@ fun VisitEditScreen(d: VisitDraft, padding: PaddingValues) {
             Spacer(Modifier.height(8.dp))
             DateField("Depuis le", d.since, { it?.let { v -> d.since = v } }, Modifier.fillMaxWidth())
         }
-        PrimaryButton(if (d.id == 0L) "Préparer la fiche" else "Enregistrer", {
-            if (newQ.isNotBlank()) { d.questions.add(newQ.trim()); newQ = "" }
-            val id = app.repo.write { save(d.build()) }
-            nav.replace(Route.VisitView(id))
-        })
     }
 }
 
@@ -305,10 +304,14 @@ private fun SheetActions(s: ConsultSummary) {
                 share(context, f, "application/pdf", s.text(), "Fiche de consultation – ${s.person.name}", s.person.doctorEmail)
             }
         }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Filled.Send)
-        Spacer(Modifier.height(8.dp))
+        Text("« Envoyer » joint le PDF et un résumé : choisissez l'e-mail, Doctolib, la messagerie du cabinet…",
+            style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)
+    }
+    FoldCard("Autres façons de la donner", "Ouvrir le PDF, copier le texte, envoi chiffré.") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("PDF", { withPdf { openPdf(context, it) } }, Modifier.weight(1f), icon = Icons.Default.PictureAsPdf)
-            SecondaryButton("Texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" },
+            SecondaryButton("Ouvrir le PDF", { withPdf { openPdf(context, it) } }, Modifier.weight(1f), icon = Icons.Default.PictureAsPdf)
+            SecondaryButton("Copier le texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" },
                 Modifier.weight(1f), icon = Icons.Default.ContentCopy)
         }
         Spacer(Modifier.height(8.dp))
@@ -332,9 +335,8 @@ private fun SheetActions(s: ConsultSummary) {
             Carnet.Outgoing(CarnetApp.NAME, "Fiche de consultation ${Carnet.period(s.from, s.to)}",
                 s.from, s.to, pdf.name, pdf.readBytes(), Carnet.dataJson(CarnetApp.series(s)))
         }, java.io.File(context.cacheDir, "exports/carnet"), Modifier.padding(top = 8.dp))
-        Text("« Envoyer » joint le PDF et le résumé en texte : choisissez la messagerie de votre cabinet, Doctolib, un e-mail… « Envoi chiffré » : seul le médecin peut lire la fiche, avec le lien ou le QR code que vous lui donnez à part.",
+        Text("« Envoi chiffré » : seul le médecin peut lire la fiche, avec le lien ou le QR code que vous lui donnez à part.",
             style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)
     }
 }
 

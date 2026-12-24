@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -86,13 +88,11 @@ fun RecordScreen(padding: PaddingValues) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenTitle("Dossier", "Fiche santé de la famille") }
+        item { ScreenTitle("Dossier", "Vos informations de santé et celles de vos proches") }
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f)) { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
-                TextButton({ nav.push(Route.PersonEdit(PersonDraft(Person(name = "")))) }) {
-                    Icon(Icons.Default.PersonAdd, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text("Ajouter", color = c.accent)
-                }
+            ChipFlow {
+                if (persons.size > 1) persons.forEach { p -> Chip(p.name, p.id == me.id, { app.prefs.setPerson(p.id) }) }
+                Chip("Ajouter un proche", false, { nav.push(Route.PersonEdit(PersonDraft(Person(name = "")))) }, icon = Icons.Default.PersonAdd)
             }
         }
         item {
@@ -109,6 +109,21 @@ fun RecordScreen(padding: PaddingValues) {
                     }
                     Icon(Icons.Default.Edit, "Modifier", tint = c.textSecondary)
                 }
+            }
+        }
+        item {
+            TileRow {
+                tile("Analyses de sang", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
+                tile("Prévention", Icons.Default.EventAvailable) { nav.push(Route.PreventionView) }
+                tile("Ordonnances", Icons.Default.Description) { nav.push(Route.Documents) }
+                tile("Fiche d'urgence", Icons.Default.WarningAmber, tint = c.bad) { nav.push(Route.Emergency) }
+                tile("Dossier en PDF", Icons.Default.PictureAsPdf) {
+                    scope.launch {
+                        val f = withContext(Dispatchers.IO) { runCatching { app.pdf.record(me, app.db.treatments(me.id), app.db.vaccines(me.id), app.db.labs(me.id)) } }
+                        f.onSuccess { openPdf(context, it) }.onFailure { nav.toast = "PDF impossible : ${it.message}" }
+                    }
+                }
+                tile("Armoire à pharmacie", Icons.Default.Inventory2) { nav.push(Route.Pharmacy) }
             }
         }
         item {
@@ -130,7 +145,7 @@ fun RecordScreen(padding: PaddingValues) {
                 Text("Médecin traitant", style = MaterialTheme.typography.titleMedium, color = c.text)
                 if (me.doctorName.isBlank() && me.doctorPhone.isBlank()) {
                     Text("Non renseigné.", color = c.textSecondary)
-                    TextButton({ nav.push(Route.PersonEdit(PersonDraft(me))) }) { Text("Ajouter", color = c.accent) }
+                    LinkButton("Ajouter mon médecin") { nav.push(Route.PersonEdit(PersonDraft(me))) }
                 } else {
                     Text(me.doctorName, color = c.text)
                     Row {
@@ -147,31 +162,9 @@ fun RecordScreen(padding: PaddingValues) {
                 if (latest.isEmpty()) Text("Aucun vaccin noté. Recopiez le carnet de santé ou de vaccination une fois : il sera toujours sur vous.", color = c.textSecondary)
                 latest.take(5).forEach { v -> VaccineRow(v) }
                 Row {
-                    TextButton({ nav.push(Route.VaccineEdit(VaccineDraft(Vaccine(personId = me.id, name = "", date = LocalDate.now())))) }) {
-                        Icon(Icons.Default.Add, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text("Ajouter", color = c.accent)
-                    }
+                    LinkButton("Ajouter un vaccin", Icons.Default.Add) { nav.push(Route.VaccineEdit(VaccineDraft(Vaccine(personId = me.id, name = "", date = LocalDate.now())))) }
                     if (vaccines.isNotEmpty()) TextButton({ nav.push(Route.Vaccines) }) { Text("Tout voir (${vaccines.size})", color = c.accent) }
                 }
-            }
-        }
-        item { SectionTitle("Outils") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Analyses de sang", Icons.Default.Bloodtype, Modifier.weight(1f)) { nav.push(Route.Labs) }
-                ActionTile("Prévention", Icons.Default.EventAvailable, Modifier.weight(1f)) { nav.push(Route.PreventionView) }
-                ActionTile("Ordonnances", Icons.Default.Description, Modifier.weight(1f)) { nav.push(Route.Documents) }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Fiche d'urgence", Icons.Default.WarningAmber, Modifier.weight(1f), tint = c.bad) { nav.push(Route.Emergency) }
-                ActionTile("Dossier en PDF", Icons.Default.PictureAsPdf, Modifier.weight(1f)) {
-                    scope.launch {
-                        val f = withContext(Dispatchers.IO) { runCatching { app.pdf.record(me, app.db.treatments(me.id), app.db.vaccines(me.id), app.db.labs(me.id)) } }
-                        f.onSuccess { openPdf(context, it) }.onFailure { nav.toast = "PDF impossible : ${it.message}" }
-                    }
-                }
-                ActionTile("Armoire à pharmacie", Icons.Default.Inventory2, Modifier.weight(1f)) { nav.push(Route.Pharmacy) }
             }
         }
         if (me.notes.isNotBlank()) item { MvCard { Text("Notes", style = MaterialTheme.typography.titleMedium, color = c.text); Text(me.notes, color = c.text) } }
@@ -210,8 +203,12 @@ fun VaccineEditScreen(d: VaccineDraft, padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
     var confirmDelete by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        PrimaryButton("Enregistrer", {
+            if (d.name.isBlank()) { nav.toast = "Indiquez le nom du vaccin"; return@PrimaryButton }
+            app.repo.write { save(d.build()) }; nav.pop()
+        })
+    }) {
         MvCard {
             Field(d.name, { d.name = it }, "Vaccin")
             Spacer(Modifier.height(8.dp))
@@ -234,10 +231,6 @@ fun VaccineEditScreen(d: VaccineDraft, padding: PaddingValues) {
             Spacer(Modifier.height(8.dp))
             Field(d.notes, { d.notes = it }, "Notes (lieu, réaction…)", singleLine = false)
         }
-        PrimaryButton("Enregistrer", {
-            if (d.name.isBlank()) { nav.toast = "Indiquez le nom du vaccin"; return@PrimaryButton }
-            app.repo.write { save(d.build()) }; nav.pop()
-        })
         if (d.id != 0L) SecondaryButton("Supprimer", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
     if (confirmDelete) Confirm("Supprimer ce vaccin ?", "", "Supprimer") { ok -> confirmDelete = false; if (ok) { app.repo.write { deleteVaccine(d.id) }; nav.pop() } }
@@ -254,8 +247,17 @@ fun PersonEditScreen(d: PersonDraft, padding: PaddingValues) {
     var newAllergy by remember { mutableStateOf("") }
     var newCond by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        PrimaryButton(if (d.id == 0L) "Ajouter" else "Enregistrer", {
+            if (newAllergy.isNotBlank()) { d.allergies.add(newAllergy.trim()); newAllergy = "" }
+            if (newCond.isNotBlank()) { d.conditions.add(newCond.trim()); newCond = "" }
+            if (d.name.isBlank()) { error = true; nav.toast = "Indiquez au moins le prénom"; return@PrimaryButton }
+            val id = app.repo.write { save(d.build()) }
+            if (d.id == 0L) app.prefs.setPerson(id)
+            nav.toast = "Fiche enregistrée"
+            nav.pop()
+        })
+    }) {
         MvCard {
             Text("Identité", style = MaterialTheme.typography.titleMedium, color = c.text)
             Spacer(Modifier.height(6.dp))
@@ -310,15 +312,6 @@ fun PersonEditScreen(d: PersonDraft, padding: PaddingValues) {
             Spacer(Modifier.height(6.dp))
             Field(d.notes, { d.notes = it }, "Notes", singleLine = false, minLines = 2)
         }
-        PrimaryButton(if (d.id == 0L) "Ajouter" else "Enregistrer", {
-            if (newAllergy.isNotBlank()) { d.allergies.add(newAllergy.trim()); newAllergy = "" }
-            if (newCond.isNotBlank()) { d.conditions.add(newCond.trim()); newCond = "" }
-            if (d.name.isBlank()) { error = true; return@PrimaryButton }
-            val id = app.repo.write { save(d.build()) }
-            if (d.id == 0L) app.prefs.setPerson(id)
-            nav.toast = "Fiche enregistrée"
-            nav.pop()
-        })
         if (d.id != 0L) SecondaryButton("Supprimer ${d.name.ifBlank { "cette personne" }}", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
     if (confirmDelete) Confirm("Supprimer ${d.name} ?", "Sa fiche, ses traitements, son journal, ses prises de sang, ses vaccins, ses photos d'ordonnances et ses rendez-vous seront effacés de ce téléphone.", "Supprimer") { ok ->
@@ -422,12 +415,9 @@ fun Onboarding(onDone: () -> Unit) {
         Text("Arriver chez le médecin avec tout ce qu'il faut savoir, en une page.", style = MaterialTheme.typography.titleMedium, color = c.text)
         Spacer(Modifier.height(4.dp))
         listOf(
-            Icons.Default.Medication to ("Pilulier" to "Rappels de prise, stock qui se termine, ordonnance à renouveler. Scannez la boîte : tout se remplit seul."),
-            Icons.Default.Bloodtype to ("Analyses de sang" to "Un PDF, une photo ou tout un dossier : Médifiche lit, explique et compare d'une année à l'autre."),
-            Icons.Default.Edit to ("Journal" to "Notez symptômes et mesures quand ils arrivent, en quelques touches."),
-            Icons.Default.PictureAsPdf to ("Fiche pour le médecin" to "Un résumé clair à envoyer avant le rendez-vous ou à montrer pendant."),
-            Icons.Default.WarningAmber to ("Dossier et urgence" to "Allergies, antécédents, vaccins de toute la famille, et une fiche d'urgence."),
-            Icons.Default.Inventory2 to ("Armoire à pharmacie" to "Ce que vous avez à la maison et quand ça se périme."),
+            Icons.Default.Medication to ("Vos médicaments" to "Un rappel à chaque prise, une alerte avant la fin de la boîte."),
+            Icons.Default.MonitorHeart to ("Votre santé au fil du temps" to "Symptômes, tension, analyses de sang : voyez ce qui s'améliore."),
+            Icons.Default.MedicalServices to ("Votre rendez-vous" to "Un résumé clair à montrer ou à envoyer au médecin."),
         ).forEach { (icon, tx) ->
             Row(verticalAlignment = Alignment.Top) {
                 Icon(icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
@@ -439,8 +429,6 @@ fun Onboarding(onDone: () -> Unit) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("Tout reste sur ce téléphone : pas de compte, pas de cloud, rien n'est envoyé sans que vous le demandiez.",
-            style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         Field(name, { name = it }, "Votre prénom", placeholder = "Pour personnaliser vos fiches")
         PrimaryButton("Commencer", {
             val id = app.repo.write { save(Person(name = name.trim().ifEmpty { "Moi" })) }
@@ -448,7 +436,7 @@ fun Onboarding(onDone: () -> Unit) {
             app.prefs.onboarded = true
             onDone()
         })
-        Text("Vous pourrez compléter votre fiche santé et ajouter vos proches dans l'onglet Dossier.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        Text("Tout reste sur ce téléphone : pas de compte, pas de cloud, rien n'est envoyé sans que vous le demandiez.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         // Rien sous la barre de navigation du téléphone
         androidx.compose.foundation.layout.Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }

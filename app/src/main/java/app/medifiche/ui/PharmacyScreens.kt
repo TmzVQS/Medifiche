@@ -72,17 +72,17 @@ fun PharmacyScreen(padding: PaddingValues) {
                 style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Scanner une boîte", Icons.Default.QrCodeScanner, Modifier.weight(1f)) {
+            TileRow {
+                tile("Scanner une boîte", Icons.Default.QrCodeScanner) {
                     nav.push(Route.Scan { code ->
                         val drug = app.bdpm.byBox(code)
                         nav.replace(Route.PharmacyEdit(PharmacyDraft(pharmacyFrom(DrugPick(drug, code, drug?.shortName.orEmpty())))))
                     })
                 }
-                ActionTile("Chercher par nom", Icons.Default.Search, Modifier.weight(1f)) {
+                tile("Chercher par nom", Icons.Default.Search) {
                     nav.push(Route.FindDrug(PickFor.PHARMACY) { pick -> nav.replace(Route.PharmacyEdit(PharmacyDraft(pharmacyFrom(pick)))) })
                 }
-                ActionTile("Liste de courses", Icons.Default.ShoppingCart, Modifier.weight(1f)) {
+                tile("Liste de courses", Icons.Default.ShoppingCart) {
                     val buy = list.filter { it.toBuy || it.qty == 0 }
                     if (buy.isEmpty()) nav.toast = "Rien à racheter"
                     else share(context, null, "text/plain", "À racheter en pharmacie :\n" + buy.joinToString("\n") { "- ${it.name}" })
@@ -126,8 +126,14 @@ fun PharmacyEditScreen(d: PharmacyDraft, padding: PaddingValues) {
     val nav = LocalNav.current
     val c = Palette.colors
     var confirmDelete by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        PrimaryButton("Enregistrer", {
+            if (d.name.isBlank()) { nav.toast = "Indiquez le nom du médicament"; return@PrimaryButton }
+            app.repo.write { save(d.build()) }
+            nav.toast = "Rangé dans l'armoire"
+            nav.pop()
+        })
+    }) {
         MvCard {
             Field(d.name, { d.name = it }, "Médicament", trailing = {
                 IconButton({ nav.push(Route.FindDrug(PickFor.PHARMACY) { pick ->
@@ -155,12 +161,6 @@ fun PharmacyEditScreen(d: PharmacyDraft, padding: PaddingValues) {
             Field(d.notes, { d.notes = it }, "Notes", singleLine = false)
             SwitchRow("À racheter", "Ajouté à la liste de courses", d.toBuy) { d.toBuy = it }
         }
-        PrimaryButton("Enregistrer", {
-            if (d.name.isBlank()) { nav.toast = "Indiquez le nom du médicament"; return@PrimaryButton }
-            app.repo.write { save(d.build()) }
-            nav.toast = "Rangé dans l'armoire"
-            nav.pop()
-        })
         if (d.id != 0L) SecondaryButton("Retirer de l'armoire", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
         Text("Les médicaments périmés ou inutilisés se rapportent en pharmacie (Cyclamed), pas à la poubelle.",
             style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp))

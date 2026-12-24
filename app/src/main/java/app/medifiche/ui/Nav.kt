@@ -21,8 +21,8 @@ enum class Tab(val label: String) { HOME("Aujourd'hui"), MEDS("Traitements"), JO
 enum class Page(val title: String) {
     REMINDERS("Rappels et alertes"),
     CARE("Prévenir un proche"),
-    HEALTH("Health Connect"),
-    DRUG_BASE("Base des médicaments"),
+    HEALTH("Montre et balance connectées"),
+    DRUG_BASE("Liste des médicaments"),
     EMERGENCY("Fiche d'urgence"),
     LOCK("Verrouillage"),
     BACKUP("Sauvegarde"),
@@ -31,7 +31,7 @@ enum class Page(val title: String) {
     ABOUT("À propos et confidentialité"),
 }
 
-/** Ce que l'on cherche dans la base des médicaments (le résultat revient à l'écran précédent). */
+/** Ce que l'on cherche dans la liste des médicaments (le résultat revient à l'écran précédent). */
 enum class PickFor { TREATMENT, PHARMACY, LOOKUP }
 
 /** Médicament choisi (base publique), code de la boîte lu, ou simple nom tapé. */

@@ -1,5 +1,9 @@
 package app.medifiche.ui
 
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Sick
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
@@ -77,6 +81,8 @@ private data class HomeData(
     val asNeeded: List<Pair<Treatment, List<Intake>>>,
     val alerts: List<Alert>,
     val nextVisit: Visit?,
+    /** A-t-on déjà un traitement en cours ? (sinon, l'écran aide à démarrer) */
+    val treated: Boolean,
 )
 
 @Composable
@@ -100,6 +106,7 @@ fun HomeScreen(padding: PaddingValues) {
             },
             if (day == today) repo.alerts().filter { !it.key.startsWith("rdv:") } else emptyList(),
             db.visits().filter { !it.done && it.date != null && !it.date.isBefore(LocalDateTime.now().minusHours(2)) }.minByOrNull { it.date!! },
+            db.treatments(withArchived = false).isNotEmpty(),
         )
     }
     var answered by remember { mutableIntStateOf(0) }
@@ -125,7 +132,8 @@ fun HomeScreen(padding: PaddingValues) {
             }
         }
 
-        if (!notifAsked && Build.VERSION.SDK_INT >= 33) item {
+        // Demandé seulement quand il y a quelque chose à rappeler
+        if (!notifAsked && Build.VERSION.SDK_INT >= 33 && (d.treated || d.nextVisit != null)) item {
             MvCard(color = c.accent.copy(alpha = 0.12f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.NotificationsActive, null, tint = c.accent)
@@ -144,13 +152,13 @@ fun HomeScreen(padding: PaddingValues) {
         // ---- Actions rapides
         item {
             val pid = me?.id ?: 0L
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Symptôme", Icons.AutoMirrored.Filled.EventNote, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.SYMPTOM))) }
-                ActionTile("Mesure", Icons.Default.MonitorHeart, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.MEASURE))) }
-                ActionTile("Rendez-vous", Icons.Default.MedicalServices, Modifier.weight(1f)) {
+            TileRow {
+                tile("Noter un symptôme", Icons.Default.Sick) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.SYMPTOM))) }
+                tile("Noter une mesure", Icons.Default.MonitorHeart) { nav.push(Route.EntryEdit(EntryDraft.new(pid, EntryKind.MEASURE))) }
+                tile("Préparer un rendez-vous", Icons.Default.MedicalServices) {
                     nav.push(Route.VisitEdit(VisitDraft.new(pid, me?.doctorName.orEmpty())))
                 }
-                ActionTile("Scanner", Icons.Default.QrCodeScanner, Modifier.weight(1f)) {
+                tile("Scanner une boîte", Icons.Default.QrCodeScanner) {
                     nav.push(Route.Scan { code -> nav.replace(Route.DrugInfo("", code)) })
                 }
             }
@@ -167,8 +175,11 @@ fun HomeScreen(padding: PaddingValues) {
         }
         if (d.slots.isEmpty()) item {
             MvCard {
-                EmptyHint("Aucune prise prévue", "Ajoutez un traitement (en scannant la boîte, c'est le plus rapide) pour recevoir les rappels et suivre le stock.", Icons.Default.Medication)
-                PrimaryButton("Ajouter un traitement", { nav.tab = Tab.MEDS; startAddTreatment(nav, me?.id ?: 0L) })
+                if (d.treated) EmptyHint(if (day == today) "Rien à prendre aujourd'hui" else "Rien à prendre ce jour-là", "Aucun de vos traitements ne prévoit de prise à heure fixe.", Icons.Default.TaskAlt)
+                else {
+                    EmptyHint("Aucun traitement pour l'instant", "Ajoutez vos médicaments : Médifiche vous rappelle chaque prise et vous prévient avant la fin de la boîte.", Icons.Default.Medication)
+                    PrimaryButton("Ajouter un traitement", { nav.tab = Tab.MEDS; startAddTreatment(nav, me?.id ?: 0L) }, icon = Icons.Default.Add)
+                }
             }
         } else {
             val groups = d.slots.groupBy { it.at.toLocalTime() }
@@ -250,10 +261,11 @@ fun HomeScreen(padding: PaddingValues) {
 
         item { SectionTitle("Raccourcis") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Armoire à pharmacie", Icons.Default.Inventory2, Modifier.weight(1f)) { nav.push(Route.Pharmacy) }
-                ActionTile("Fiche d'urgence", Icons.Default.WarningAmber, Modifier.weight(1f), tint = c.bad) { nav.push(Route.Emergency) }
-                ActionTile("Vaccins", Icons.Default.Vaccines, Modifier.weight(1f)) { nav.push(Route.Vaccines) }
+            TileRow {
+                tile("Analyses de sang", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
+                tile("Armoire à pharmacie", Icons.Default.Inventory2) { nav.push(Route.Pharmacy) }
+                tile("Fiche d'urgence", Icons.Default.WarningAmber, tint = c.bad) { nav.push(Route.Emergency) }
+                tile("Vaccins", Icons.Default.Vaccines) { nav.push(Route.Vaccines) }
             }
         }
     }

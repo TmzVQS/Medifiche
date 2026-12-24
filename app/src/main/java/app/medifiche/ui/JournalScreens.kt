@@ -1,5 +1,7 @@
 package app.medifiche.ui
 
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import kotlin.math.roundToInt
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
@@ -76,35 +78,35 @@ fun JournalScreen(padding: PaddingValues) {
         val me = repo.current() ?: return@load null
         val to = LocalDate.now()
         val s = repo.summary(me, null, to.minusDays(days - 1L), to)
-        Triple(db.persons(), me, s)
+        Triple(db.persons(), me, s) to (s.entries.isNotEmpty() || db.entries(me.id).isNotEmpty())
     }
-    val (persons, me, s) = data ?: return
+    val (loaded, started) = data ?: return
+    val (persons, me, s) = loaded
     val zone = ZoneId.systemDefault()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenTitle("Journal", if (persons.size > 1) me.name else "Symptômes, mesures et évènements") }
+        item { ScreenTitle("Journal", if (persons.size > 1) me.name else "Ce que vous ressentez et mesurez, jour après jour") }
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Symptôme", Icons.Default.Sick, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.SYMPTOM))) }
-                ActionTile("Mesure", Icons.Default.MonitorHeart, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.MEASURE))) }
-                ActionTile("Évènement", Icons.AutoMirrored.Filled.Notes, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.NOTE))) }
+            TileRow {
+                tile("Noter un symptôme", Icons.Default.Sick) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.SYMPTOM))) }
+                tile("Noter une mesure", Icons.Default.MonitorHeart) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.MEASURE))) }
+                tile("Autre évènement", Icons.AutoMirrored.Filled.Notes) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.NOTE))) }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Suivis guidés", Icons.Default.Checklist, Modifier.weight(1f)) { nav.push(Route.Guides) }
-                ActionTile("Analyses de sang", Icons.Default.Bloodtype, Modifier.weight(1f)) { nav.push(Route.Labs) }
+            MvCard {
+                RowItem("Suivis guidés", "Tension, migraine, sommeil… Médifiche vous dit quoi noter et quand.", Icons.Default.Checklist) { nav.push(Route.Guides) }
+                RowItem("Analyses de sang", "Lire un compte rendu et comparer d'une année à l'autre.", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                listOf(7 to "7 jours", 30 to "30 jours", 90 to "3 mois", 365 to "1 an").forEach { (n, l) -> Chip(l, days == n, { days = n }) }
-            }
+        if (started) item {
+            ChipFlow { listOf(7 to "7 jours", 30 to "30 jours", 90 to "3 mois", 365 to "1 an").forEach { (n, l) -> Chip(l, days == n, { days = n }) } }
         }
         if (s.entries.isEmpty()) item {
-            MvCard { EmptyHint("Rien de noté", "Notez vos symptômes au moment où ils arrivent : le jour du rendez-vous, le médecin aura un résumé clair au lieu de souvenirs flous.",
+            MvCard { if (started) EmptyHint("Rien sur cette période", "Choisissez une période plus longue ci-dessus.", Icons.AutoMirrored.Filled.EventNote)
+                else EmptyHint("Votre journal est vide", "Notez vos symptômes au moment où ils arrivent : le jour du rendez-vous, le médecin aura un résumé clair au lieu de souvenirs flous.",
                 Icons.AutoMirrored.Filled.EventNote) }
         }
         if (s.symptoms.isNotEmpty()) {
@@ -249,9 +251,23 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
     val used by load(d.personId) { db.usedSymptoms(d.personId) }
     val persons by load { db.persons() }
     var personId by remember { mutableStateOf(d.personId) }
+    var more by rememberSaveable { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        error?.let { Text(it, color = c.bad) }
+        PrimaryButton(if (d.id == 0L) "Enregistrer" else "Enregistrer les changements", {
+            val e = d.build().copy(personId = personId)
+            error = when {
+                e.name.isBlank() -> if (d.kind == EntryKind.SYMPTOM) "Choisissez ou décrivez le symptôme." else "Écrivez quelques mots."
+                d.kind == EntryKind.MEASURE && e.value == null -> "Indiquez la valeur mesurée."
+                else -> null
+            }
+            if (error != null) return@PrimaryButton
+            app.repo.write { save(e) }
+            nav.toast = "Noté dans le journal"
+            nav.pop()
+        })
+    }) {
         if (d.id == 0L) persons?.let { ps -> if (ps.size > 1) PersonChips(ps, personId) { personId = it } }
 
         when (d.kind) {
@@ -259,10 +275,15 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
                 MvCard {
                     Text("Quoi ?", style = MaterialTheme.typography.titleMedium, color = c.text)
                     Spacer(Modifier.height(8.dp))
-                    val options = ((used ?: emptyList()) + Suggestions.symptoms).distinct().take(28)
-                    ChipFlow { options.forEach { o -> Chip(o, d.name == o, { d.name = o }) } }
+                    val all = ((used ?: emptyList()) + Suggestions.symptoms).distinct()
+                    // Les plus utiles d'abord ; celui qui est choisi reste toujours visible
+                    val shown = if (more) all else all.take(9).let { l -> if (d.name in all && d.name !in l) l + d.name else l }
+                    ChipFlow {
+                        shown.forEach { o -> Chip(o, d.name == o, { d.name = o }) }
+                        Chip(if (more) "Moins" else "Plus de choix", false, { more = !more }, icon = if (more) Icons.Default.Remove else Icons.Default.Add)
+                    }
                     Spacer(Modifier.height(8.dp))
-                    Field(d.name, { d.name = it }, "Ou décrivez-le", error = error != null && d.name.isBlank())
+                    Field(d.name, { d.name = it }, "Ou écrivez-le avec vos mots", error = error != null && d.name.isBlank())
                 }
                 MvCard {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -272,24 +293,6 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
                     Text(intensityWord(d.intensity).replaceFirstChar { it.uppercase() }, color = c.textSecondary)
                     Slider(d.intensity.toFloat(), { d.intensity = it.roundToInt() }, valueRange = 0f..10f, steps = 9,
                         colors = SliderDefaults.colors(thumbColor = intensityColor(d.intensity.coerceAtLeast(2)), activeTrackColor = intensityColor(d.intensity.coerceAtLeast(2))))
-                }
-                MvCard {
-                    Text("Combien de temps ?", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Spacer(Modifier.height(8.dp))
-                    ChipFlow {
-                        Chip("Je ne sais pas", d.duration == null, { d.duration = null })
-                        listOf(5, 15, 30, 60, 120, 240, 480, 1440).forEach { m -> Chip(if (m == 1440) "Toute la journée" else Fmt.duration(m), d.duration == m, { d.duration = m }) }
-                    }
-                }
-                MvCard {
-                    Text("Où ?", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Spacer(Modifier.height(8.dp))
-                    MultiChips(Suggestions.areas, d.areas)
-                }
-                MvCard {
-                    Text("Dans quelles circonstances ?", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Spacer(Modifier.height(8.dp))
-                    MultiChips(Suggestions.triggers, d.triggers)
                 }
             }
             EntryKind.MEASURE -> {
@@ -327,20 +330,20 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
             Spacer(Modifier.height(8.dp))
             Field(d.note, { d.note = it }, "Détails (facultatif)", singleLine = false, minLines = 2)
         }
-
-        error?.let { Text(it, color = c.bad) }
-        PrimaryButton(if (d.id == 0L) "Enregistrer" else "Enregistrer les changements", {
-            val e = d.build().copy(personId = personId)
-            error = when {
-                e.name.isBlank() -> if (d.kind == EntryKind.SYMPTOM) "Choisissez ou décrivez le symptôme." else "Écrivez quelques mots."
-                d.kind == EntryKind.MEASURE && e.value == null -> "Indiquez la valeur mesurée."
-                else -> null
+        if (d.kind == EntryKind.SYMPTOM) FoldCard("Ajouter des précisions", "Durée, endroit, circonstances : utile au médecin, jamais obligatoire.",
+            startOpen = d.duration != null || d.areas.isNotEmpty() || d.triggers.isNotEmpty()) {
+            Text("Combien de temps ?", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+            Spacer(Modifier.height(8.dp))
+            ChipFlow {
+                Chip("Je ne sais pas", d.duration == null, { d.duration = null })
+                listOf(5, 15, 30, 60, 120, 240, 480, 1440).forEach { m -> Chip(if (m == 1440) "Toute la journée" else Fmt.duration(m), d.duration == m, { d.duration = m }) }
             }
-            if (error != null) return@PrimaryButton
-            app.repo.write { save(e) }
-            nav.toast = "Noté dans le journal"
-            nav.pop()
-        })
+            Text("Où ?", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            MultiChips(Suggestions.areas, d.areas)
+            Text("Dans quelles circonstances ?", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            MultiChips(Suggestions.triggers, d.triggers)
+        }
+
         if (d.id != 0L) SecondaryButton("Supprimer", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
     if (confirmDelete) Confirm("Supprimer cette ligne ?", "Elle disparaîtra du journal et des fiches pour le médecin.", "Supprimer") { ok ->

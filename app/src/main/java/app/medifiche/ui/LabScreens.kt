@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -152,11 +153,11 @@ fun LabsScreen(padding: PaddingValues) {
         if (days.isNotEmpty()) item { LabOverview(days) }
         item { SectionTitle("Ajouter une prise de sang") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Un PDF", Icons.Default.PictureAsPdf, Modifier.weight(1f)) { pickFile.launch(arrayOf("application/pdf", "image/*")) }
-                ActionTile("Photo", Icons.Default.PhotoCamera, Modifier.weight(1f)) { camera() }
-                ActionTile("Galerie", Icons.Default.PhotoLibrary, Modifier.weight(1f)) { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                ActionTile("À la main", Icons.Default.Edit, Modifier.weight(1f)) { nav.push(Route.LabEdit(LabDraft(Lab(personId = me.id, date = nav.today)))) }
+            TileRow {
+                tile("Un PDF", Icons.Default.PictureAsPdf) { pickFile.launch(arrayOf("application/pdf", "image/*")) }
+                tile("Photo", Icons.Default.PhotoCamera) { camera() }
+                tile("Galerie", Icons.Default.PhotoLibrary) { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                tile("À la main", Icons.Default.Edit) { nav.push(Route.LabEdit(LabDraft(Lab(personId = me.id, date = nav.today)))) }
             }
         }
         item {
@@ -275,9 +276,9 @@ private fun LabOverview(days: List<Lab>) {
 @Composable
 private fun CompareCounts(r: LabCompare.Result) {
     val c = Palette.colors
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(Triple(r.better.size, "en mieux", c.good), Triple(r.worse.size, "à surveiller", c.warn), Triple(r.stable.size, "sans vrai changement", c.textSecondary)).forEach { (n, l, col) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(col.copy(alpha = 0.12f)).padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(col.copy(alpha = 0.12f)).padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$n", style = MaterialTheme.typography.headlineSmall, color = c.text)
                 FitLabel(l, MaterialTheme.typography.labelSmall, c.textSecondary, androidx.compose.ui.text.style.TextAlign.Center)
             }

@@ -1,5 +1,16 @@
 package app.medifiche.ui
 
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,7 +138,7 @@ fun RowItem(
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) trailing()
         else if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.textSecondary)
@@ -141,11 +152,12 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
         modifier.clip(RoundedCornerShape(50))
             .background(if (selected) c.accent else c.field)
             .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = if (selected) c.onAccent else c.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) c.onAccent else c.text, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) c.onAccent else c.text, maxLines = 2)
     }
 }
 
@@ -247,13 +259,34 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
-/** Gros bouton carré avec icône (actions rapides). */
+/** Une tuile : icône, libellé, action. */
+class Tile(val text: String, val icon: ImageVector, val tint: Color?, val onClick: () -> Unit)
+
+class TileScope {
+    val tiles = ArrayList<Tile>()
+    fun tile(text: String, icon: ImageVector, tint: Color? = null, onClick: () -> Unit) { tiles.add(Tile(text, icon, tint, onClick)) }
+}
+
+/** Rangée de tuiles de même hauteur ; en gros texte, deux par ligne pour que les mots restent lisibles. */
 @Composable
-fun ActionTile(text: String, icon: ImageVector, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) {
+fun TileRow(content: TileScope.() -> Unit) {
+    val tiles = TileScope().apply(content).tiles
+    val per = when { androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f -> 2; tiles.size > 4 -> 3; else -> tiles.size.coerceAtLeast(1) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(per).forEach { line ->
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                line.forEach { t -> ActionTile(t.text, t.icon, Modifier.weight(1f).fillMaxHeight(), t.tint, t.onClick) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionTile(text: String, icon: ImageVector, modifier: Modifier, tint: Color?, onClick: () -> Unit) {
     val c = Palette.colors
     Column(
         modifier.clip(RoundedCornerShape(18.dp)).background(c.card).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 8.dp),
@@ -264,6 +297,47 @@ fun ActionTile(text: String, icon: ImageVector, modifier: Modifier = Modifier, t
         }
         Spacer(Modifier.height(8.dp))
         FitLabel(text, MaterialTheme.typography.labelMedium, c.text, androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** Page de saisie : le contenu défile, le bouton d'enregistrement reste toujours visible en bas (au-dessus du clavier). */
+@Composable
+fun FormPage(action: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = Palette.colors
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.separator))
+        Column(Modifier.fillMaxWidth().background(c.background).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp), content = action)
+    }
+}
+
+/** Partie facultative d'un écran, repliée tant qu'on n'en a pas besoin. */
+@Composable
+fun FoldCard(title: String, sub: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val c = Palette.colors
+    var open by rememberSaveable { mutableStateOf(startOpen) }
+    MvCard {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Replier" else "Déplier") { open = !open },
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+            Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = c.accent, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (open) { Spacer(Modifier.height(12.dp)); content() }
+    }
+}
+
+/** Lien d'action dans une carte, aligné sur le texte. */
+@Composable
+fun LinkButton(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    val c = Palette.colors
+    TextButton(onClick, contentPadding = PaddingValues(end = 12.dp)) {
+        if (icon != null) { Icon(icon, null, tint = c.accent, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, color = c.accent)
     }
 }
 
@@ -374,7 +448,7 @@ fun CheckCircle(checked: Boolean, color: Color, onClick: () -> Unit) {
     val c = Palette.colors
     Box(
         Modifier.size(40.dp).clip(CircleShape).background(if (checked) color else Color.Transparent)
-            .border(2.dp, if (checked) color else c.separator, CircleShape).clickable(onClick = onClick),
+            .border(2.dp, if (checked) color else c.textSecondary, CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { if (checked) Icon(Icons.Default.Check, "Pris", tint = Color.White, modifier = Modifier.size(22.dp)) }
 }

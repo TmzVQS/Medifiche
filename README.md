@@ -19,7 +19,7 @@ rendez-vous, ou vous la lui montrez sur le téléphone pendant la consultation.
 - Rappels à heure fixe, avec les boutons **Pris**, **Plus tard** et **Sauter** directement dans la notification. Le rappel revient tant que la prise n'est pas notée.
 - Traitements « si besoin » avec un maximum par jour.
 - Suivi du stock : vous êtes prévenu avant la fin de la boîte et avant la fin de l'ordonnance.
-- **Scan de la boîte** : le petit code Datamatrix donne le médicament exact, le lot et la date de péremption. La recherche par nom marche aussi.
+- **Scan de la boîte** : le petit code carré (Datamatrix) donne le médicament exact, le lot et la date de péremption. La recherche par nom marche aussi.
 - La base publique des médicaments (ANSM, environ 16 000 médicaments) se télécharge une seule fois. Ensuite la recherche et le scan fonctionnent sans Internet.
 - Lien direct vers la notice officielle.
 

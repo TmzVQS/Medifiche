@@ -1,5 +1,6 @@
 package app.medifiche.ui
 
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -109,22 +110,22 @@ fun MedsScreen(padding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Traitements", if (persons.size > 1) me.name else null) }
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
+        item { PrimaryButton("Ajouter un traitement", { startAddTreatment(nav, me.id) }, icon = Icons.Default.Add) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionTile("Scanner la boîte", Icons.Default.QrCodeScanner, Modifier.weight(1f)) {
+            TileRow {
+                tile("Scanner une boîte", Icons.Default.QrCodeScanner) {
                     nav.push(Route.Scan { code ->
                         val drug = app.bdpm.byBox(code)
                         nav.replace(Route.TreatmentEdit(TreatmentDraft(treatmentFrom(DrugPick(drug, code, drug?.shortName.orEmpty()), me.id))))
-                        if (drug == null) nav.toast = if (app.bdpm.installed) "Boîte inconnue : tapez le nom du médicament" else "Téléchargez la base des médicaments pour reconnaître les boîtes"
+                        if (drug == null) nav.toast = if (app.bdpm.installed) "Boîte inconnue : tapez le nom du médicament" else "Téléchargez la liste des médicaments pour reconnaître les boîtes"
                     })
                 }
-                ActionTile("Chercher par nom", Icons.Default.Search, Modifier.weight(1f)) { startAddTreatment(nav, me.id) }
-                ActionTile("Armoire à pharmacie", Icons.Default.Inventory2, Modifier.weight(1f)) { nav.push(Route.Pharmacy) }
-                ActionTile("Voyage", Icons.Default.Luggage, Modifier.weight(1f)) { nav.push(Route.Travel) }
+                tile("Armoire à pharmacie", Icons.Default.Inventory2) { nav.push(Route.Pharmacy) }
+                tile("Préparer un voyage", Icons.Default.Luggage) { nav.push(Route.Travel) }
             }
         }
         if (list.isEmpty()) item {
-            MvCard { EmptyHint("Aucun traitement", "Scannez le code carré (Datamatrix) d'une boîte de médicament, ou cherchez-le par son nom.", Icons.Default.Medication) }
+            MvCard { EmptyHint("Aucun traitement", "Cherchez votre médicament par son nom, ou scannez le petit code carré imprimé sur la boîte. Vous choisissez ensuite les heures de prise.", Icons.Default.Medication) }
         }
         if (current.isNotEmpty()) {
             item { SectionTitle("En cours") }
@@ -178,6 +179,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
     val (t, adh, hist) = data ?: return
     var stockPrompt by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Long?>(null) }
     var stopping by remember { mutableStateOf(false) }
     val drug by load(t.cis) { if (t.cis.isNotEmpty()) bdpm.byCis(t.cis) else null }
 
@@ -195,6 +197,8 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             t.prescriptionEnd?.let { Text("Ordonnance valable jusqu'au ${Fmt.date(it)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
             if (t.notes.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(t.notes, style = MaterialTheme.typography.bodyMedium, color = c.text) }
             if (t.archived) Text("Traitement arrêté", color = c.warn, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Modifier", { nav.push(Route.TreatmentEdit(TreatmentDraft(t))) }, icon = Icons.Default.Edit)
         }
 
         FollowCards(t)
@@ -205,7 +209,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             Text("Stock", style = MaterialTheme.typography.titleMedium, color = c.text)
             if (t.stock == null) {
                 Text("Non suivi. Indiquez combien il en reste pour être prévenu avant la fin de la boîte.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                TextButton({ stockPrompt = true }) { Text("Indiquer le stock", color = c.accent) }
+                LinkButton("Indiquer le stock") { stockPrompt = true }
             } else {
                 val left = t.daysLeft
                 Text(Fmt.units(t.stock, t.unit) + (left?.let { " · environ $it jour${if (it > 1) "s" else ""}" } ?: ""),
@@ -243,7 +247,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
                     Spacer(Modifier.width(10.dp))
                     Text(Fmt.dateTime(at), style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
                     Text(if (i.status == IntakeStatus.TAKEN) Fmt.units(i.qty, t.unit) else "sautée", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    IconButton({ app.repo.write { undoIntake(i.id) } }) { Icon(Icons.Default.Remove, "Retirer", tint = c.textSecondary, modifier = Modifier.size(18.dp)) }
+                    IconButton({ removing = i.id }) { Icon(Icons.Default.Close, "Retirer cette prise", tint = c.textSecondary, modifier = Modifier.size(18.dp)) }
                 }
             }
         }
@@ -261,13 +265,15 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             }
         }
 
-        PrimaryButton("Modifier", { nav.push(Route.TreatmentEdit(TreatmentDraft(t))) }, icon = Icons.Default.Edit)
         SecondaryButton(if (t.archived) "Reprendre ce traitement" else "Arrêter ce traitement", {
             if (t.archived) { app.repo.write { saveTracked(t.copy(archived = false, end = null)) }; nav.toast = "Traitement repris" } else stopping = true
         }, icon = if (t.archived) Icons.Default.Unarchive else Icons.Default.Archive)
         SecondaryButton("Supprimer", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
 
+    removing?.let { gone ->
+        Confirm("Retirer cette prise ?", "Elle sera effacée de l'historique et le stock sera corrigé.", "Retirer") { ok -> removing = null; if (ok) app.repo.write { undoIntake(gone) } }
+    }
     if (stopping) TextPrompt("Arrêter ${t.name} ?", "", hint = "Pourquoi ? (facultatif) Certains traitements ne s'arrêtent pas d'un coup : demandez à votre médecin.") { why ->
         stopping = false
         if (why != null) {
@@ -296,11 +302,21 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
     val c = Palette.colors
     val context = LocalContext.current
     var advanced by rememberSaveable { mutableStateOf(d.id != 0L && (d.prescriber.isNotBlank() || d.prescriptionEnd != null || d.reason.isNotBlank())) }
+    var units by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     if (error != null) error = d.problem()
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormPage({
+        error?.let { Text(it, color = c.bad, style = MaterialTheme.typography.bodyMedium) }
+        PrimaryButton(if (d.id == 0L) "Ajouter le traitement" else "Enregistrer", {
+            error = d.problem()
+            if (error != null) return@PrimaryButton
+            val t = d.build()
+            val id = app.repo.write { saveTracked(t, d.changeNote.trim()) }
+            nav.toast = if (d.id == 0L) "${t.name} ajouté" else "Enregistré"
+            nav.replace(Route.TreatmentView(id))
+        })
+    }) {
         MvCard {
             Field(d.name, { d.name = it }, "Nom du médicament", error = error != null && d.name.isBlank(), trailing = {
                 IconButton({ nav.push(Route.FindDrug(PickFor.TREATMENT) { pick ->
@@ -321,10 +337,12 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
                 Chip("Si besoin", d.asNeeded, { d.asNeeded = true })
             }
             Spacer(Modifier.height(12.dp))
-            Text("Unité", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-            Spacer(Modifier.height(6.dp))
-            ChipFlow { (listOf(d.unit).filter { it !in Suggestions.units && it.isNotBlank() } + Suggestions.units).forEach { u -> Chip(u, d.unit == u, { d.unit = u }) } }
-            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Compté en : ${d.unit}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                TextButton({ units = !units }) { Text(if (units) "Fermer" else "Changer", color = c.accent) }
+            }
+            if (units) ChipFlow { (listOf(d.unit).filter { it !in Suggestions.units && it.isNotBlank() } + Suggestions.units).forEach { u -> Chip(u, d.unit == u, { d.unit = u; units = false }) } }
+            Spacer(Modifier.height(8.dp))
             if (!d.asNeeded) {
                 d.doses.forEachIndexed { i, dose ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -345,7 +363,7 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
                 ChipFlow {
                     Chip("Tous les jours", d.dayMode == DayMode.DAILY, { d.dayMode = DayMode.DAILY })
                     Chip("Certains jours", d.dayMode == DayMode.WEEKDAYS, { d.dayMode = DayMode.WEEKDAYS })
-                    Chip("Tous les N jours", d.dayMode == DayMode.EVERY_N, { d.dayMode = DayMode.EVERY_N })
+                    Chip("Un jour sur 2, 3…", d.dayMode == DayMode.EVERY_N, { d.dayMode = DayMode.EVERY_N })
                 }
                 if (d.dayMode == DayMode.WEEKDAYS) {
                     Spacer(Modifier.height(8.dp))
@@ -412,15 +430,6 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             Text("Ce changement sera daté dans l'historique, pour comparer avant et après.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             Field(d.changeNote, { d.changeNote = it }, "Pourquoi ? (facultatif)", placeholder = "Décision du médecin, effet insuffisant…", modifier = Modifier.padding(top = 6.dp))
         }
-        error?.let { Text(it, color = c.bad, style = MaterialTheme.typography.bodyMedium) }
-        PrimaryButton(if (d.id == 0L) "Ajouter le traitement" else "Enregistrer", {
-            error = d.problem()
-            if (error != null) return@PrimaryButton
-            val t = d.build()
-            val id = app.repo.write { saveTracked(t, d.changeNote.trim()) }
-            nav.toast = if (d.id == 0L) "${t.name} ajouté" else "Enregistré"
-            nav.replace(Route.TreatmentView(id))
-        })
     }
     LaunchedEffect(Unit) { if (d.doses.isEmpty()) d.doses.add(Dose(LocalTime.of(8, 0))) }
 }

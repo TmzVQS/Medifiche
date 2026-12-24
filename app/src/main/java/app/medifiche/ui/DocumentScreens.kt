@@ -104,9 +104,9 @@ fun DocumentsScreen(padding: PaddingValues) {
     val (camera, gallery) = rememberAddDocument(me.id, 0)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PersonChips(persons, me.id) { app.prefs.setPerson(it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionTile("Photographier", Icons.Default.PhotoCamera, Modifier.weight(1f)) { camera() }
-            ActionTile("Galerie", Icons.Default.PhotoLibrary, Modifier.weight(1f)) { gallery() }
+        TileRow {
+            tile("Photographier", Icons.Default.PhotoCamera) { camera() }
+            tile("Galerie", Icons.Default.PhotoLibrary) { gallery() }
         }
         MvCard {
             if (docs.isEmpty()) EmptyHint("Aucune photo", "Ordonnances, comptes rendus, carte de groupe sanguin…", Icons.Default.Description)

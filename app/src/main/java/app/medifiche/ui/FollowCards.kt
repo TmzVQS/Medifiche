@@ -63,12 +63,13 @@ fun FollowCards(t: Treatment) {
     var bother by remember { mutableStateOf<Change?>(null) }
     val (mine, ask, effect) = data ?: return
 
-    if (!t.archived) MvCard(color = if (ask != null) c.accent.copy(alpha = 0.10f) else null) {
+    // Rien à répondre le jour où l'on commence
+    if (!t.archived && (ask != null || t.start.isBefore(nav.today))) MvCard(color = if (ask != null) c.accent.copy(alpha = 0.10f) else null) {
         Text("Comment ça va avec ce traitement ?", style = MaterialTheme.typography.titleMedium, color = c.text)
         Text(if (ask != null) "${if (ask.kind == ChangeKind.DOSE) "Dose changée" else "Commencé"} ${Fmt.ago(ask.date)} : votre réponse aidera votre médecin."
             else "Votre réponse est datée et ajoutée à la fiche pour le médecin.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         Spacer(Modifier.height(8.dp))
-        PrimaryButton("Répondre", { asking = true })
+        if (ask != null) PrimaryButton("Répondre", { asking = true }) else LinkButton("Répondre") { asking = true }
     }
 
     effect?.let { e ->

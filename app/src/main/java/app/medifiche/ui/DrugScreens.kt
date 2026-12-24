@@ -114,27 +114,36 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
         else r.onPick.invoke(p)
     }
 
+    val scan: () -> Unit = {
+        nav.push(Route.Scan { code ->
+            nav.pop()
+            val d = app.bdpm.byBox(code)
+            if (d != null) picked(DrugPick(d, code, d.shortName))
+            else nav.toast = if (app.bdpm.installed) "Boîte inconnue : tapez son nom" else "Téléchargez d'abord la liste des médicaments"
+        })
+    }
+
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Field(q, { q = it }, "Nom du médicament ou substance", placeholder = "Doliprane, ibuprofène…", trailing = {
-                IconButton({
-                    nav.push(Route.Scan { code ->
-                        nav.pop()
-                        val d = app.bdpm.byBox(code)
-                        if (d != null) picked(DrugPick(d, code, d.shortName))
-                        else nav.toast = if (app.bdpm.installed) "Boîte inconnue dans la base : tapez son nom" else "Téléchargez d'abord la base des médicaments"
-                    })
-                }) { Icon(Icons.Default.QrCodeScanner, "Scanner", tint = c.accent) }
+                if (q.isNotBlank()) IconButton(scan) { Icon(Icons.Default.QrCodeScanner, "Scanner une boîte", tint = c.accent) }
             })
         }
-        if (!installed) item { DrugBaseCard() }
+        if (q.isBlank()) item {
+            SecondaryButton("Scanner une boîte", scan, icon = Icons.Default.QrCodeScanner)
+        }
+        if (!installed && q.isBlank()) item { DrugBaseCard() }
+        if (!installed && q.isBlank() && r.purpose != PickFor.LOOKUP) item {
+            Text("Sans télécharger, tapez simplement le nom : vous pourrez l'ajouter tel quel.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp))
+        }
         if (q.isNotBlank() && r.purpose != PickFor.LOOKUP) item {
             MvCard(onClick = { picked(DrugPick(null, null, q.trim())) }) {
-                Text("Utiliser « ${q.trim()} » tel quel", style = MaterialTheme.typography.titleMedium, color = c.accent)
-                Text("Sans les informations de la base (préparation, médicament étranger, complément…)", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text("Ajouter « ${q.trim()} »", style = MaterialTheme.typography.titleMedium, color = c.accent)
+                Text(if (installed) "Tel que vous l'avez écrit, s'il n'est pas dans la liste (préparation, médicament étranger, complément…)" else "Tel que vous l'avez écrit, sans rien télécharger.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
+        if (!installed && q.isNotBlank()) item { DrugBaseCard() }
         val list = found?.second ?: emptyList()
         val others = found?.third ?: emptyList()
         // Par paquets de 10 : seuls ceux à l'écran sont dessinés
@@ -161,7 +170,7 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
     }
 }
 
-/** Proposer de télécharger la base des médicaments (une fois, environ 10 Mo). */
+/** Proposer de télécharger la liste des médicaments (une fois, environ 10 Mo). */
 @Composable
 fun DrugBaseCard() {
     val app = LocalApp.current
@@ -173,9 +182,9 @@ fun DrugBaseCard() {
             Icon(Icons.Default.CloudDownload, null, tint = c.accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (app.bdpm.installed) "Mettre à jour la base des médicaments" else "Reconnaître les boîtes et les noms",
+                Text(if (app.bdpm.installed) "Mettre à jour la liste des médicaments" else "Télécharger la liste des médicaments",
                     style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text("Télécharge une fois la base publique des médicaments (environ 10 Mo). Ensuite, la recherche et le scan fonctionnent sans Internet.",
+                Text("À faire une seule fois (environ 10 Mo), pour reconnaître les noms et les boîtes. Ensuite, tout fonctionne sans Internet.",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
@@ -213,7 +222,7 @@ fun DrugInfoScreen(cis: String, code: BoxCode?, padding: PaddingValues) {
             MvCard {
                 Text("Médicament non trouvé", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Text(if (app.bdpm.installed) "Ce code n'est pas dans la base française (médicament étranger, dispositif médical, complément alimentaire…)."
-                    else "La base des médicaments n'est pas encore sur le téléphone.", color = c.textSecondary)
+                    else "La liste des médicaments n'est pas encore sur le téléphone.", color = c.textSecondary)
             }
             if (!app.bdpm.installed) DrugBaseCard()
         } else MvCard {

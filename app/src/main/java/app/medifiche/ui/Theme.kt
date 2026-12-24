@@ -58,9 +58,11 @@ private val Light = MvColors(
     separator = Color(0xFFE1E4E8),
     text = Color(0xFF14171A),
     textSecondary = Color(0xFF5F6670),
-    good = Color(0xFF1E8E4F),
+    good = Color(0xFF1A7F46),
     bad = Color(0xFFC9372C),
     isDark = false,
+    // L'orange clair du thème sombre serait illisible sur blanc
+    warn = Color(0xFF9A5B00),
 )
 
 val LocalMv = staticCompositionLocalOf { Dark }
@@ -85,7 +87,7 @@ private val MvType = Typography(
     titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = TextStyle(fontSize = 16.sp),
     bodyMedium = TextStyle(fontSize = 14.sp),
-    bodySmall = TextStyle(fontSize = 12.5.sp),
+    bodySmall = TextStyle(fontSize = 13.sp),
     labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
     labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
