@@ -64,6 +64,7 @@ import app.medifiche.carnet.AppInfo as CarnetApp
 import app.medifiche.MainActivity
 import app.medifiche.data.ConsultSummary
 import app.medifiche.data.Fmt
+import app.medifiche.labs.LabCompare
 import app.medifiche.data.Suggestions
 import app.medifiche.data.Visit
 import kotlinx.coroutines.Dispatchers
@@ -299,12 +300,13 @@ private fun SheetActions(s: ConsultSummary) {
             nav.push(Route.ConsultMode(s.visit?.id, s.person.id, s.days))
         }, icon = Icons.Default.PresentToAll)
         Spacer(Modifier.height(8.dp))
+        SecondaryButton("Envoyer", {
+            withPdf { f ->
+                share(context, f, "application/pdf", s.text(), "Fiche de consultation – ${s.person.name}", s.person.doctorEmail)
+            }
+        }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Filled.Send)
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("Envoyer", {
-                withPdf { f ->
-                    share(context, f, "application/pdf", s.text(), "Fiche de consultation – ${s.person.name}", s.person.doctorEmail)
-                }
-            }, Modifier.weight(1f), icon = Icons.AutoMirrored.Filled.Send)
             SecondaryButton("PDF", { withPdf { openPdf(context, it) } }, Modifier.weight(1f), icon = Icons.Default.PictureAsPdf)
             SecondaryButton("Texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" },
                 Modifier.weight(1f), icon = Icons.Default.ContentCopy)
@@ -408,6 +410,18 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
                     a.percent?.let { append(" · $it % des prises") }
                     if (a.asNeededCount > 0) append(" · pris ${a.asNeededCount} fois")
                 }, fontSize = small, color = c.textSecondary)
+            }
+        }
+        if (s.showLab) s.lastLab?.let { l ->
+            Block("Prise de sang du ${Fmt.date(l.date)}") {
+                val out = s.outOfRange()
+                if (out.isEmpty()) Line("Les ${l.values.size} résultats notés sont dans les valeurs du laboratoire, ou sans valeur de référence.", c.textSecondary)
+                out.forEach { v -> Line("${v.label} : ${v.text()} (réf. ${v.rangeText()})", c.warn, bold = true) }
+                s.labBefore?.let { b ->
+                    val r = LabCompare.compare(b, l)
+                    Text("Par rapport au ${Fmt.date(b.date)} : ${headline(r)}", fontSize = small, color = c.textSecondary)
+                    (r.worse + r.better).take(8).forEach { x -> Text("${x.label} : ${x.before.text()} → ${x.after.text()}", fontSize = small, color = c.text) }
+                }
             }
         }
         if (p.conditionList.isNotEmpty()) Block("Antécédents") { p.conditionList.forEach { Line("• $it") } }

@@ -59,6 +59,59 @@ class Prefs(context: Context, name: String = "medifiche") {
     var bdpmDate by long("bdpm_date", 0L)
     var bdpmCount by int("bdpm_count", 0)
 
+    /** Ruptures et informations de sécurité : dernière mise à jour, dernier essai, automatique ou non. */
+    var newsDate by long("news_date", 0L)
+    var newsTry by long("news_try", 0L)
+    var newsAuto by bool("news_auto", true)
+    var newsAlerts by bool("news_alerts", true)
+    var followAlerts by bool("follow_alerts", true)
+    var preventionAlerts by bool("prevention_alerts", true)
+
+    // --- Analyses de sang : dossier choisi (lecture seule) et documents déjà traités ---
+    var labFolder by string("lab_folder")
+    var labFolderName by string("lab_folder_name")
+    var labSeen: Set<String>
+        get() = sp.getStringSet("lab_seen", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("lab_seen", v) }
+
+    // --- Prévenir un proche (SMS) ---
+    var careOn by bool("care_on", false)
+    var careName by string("care_name")
+    var carePhone by string("care_phone")
+    var careDelay by int("care_delay", 60)
+    var careDrug by bool("care_drug", false)
+    /** Seules les prises prévues après cet instant sont surveillées. */
+    var careSince by long("care_since", 0L)
+    var careLast by string("care_last")
+    /** Ce qui a déjà été envoyé (SMS, rappels de tension), pour ne jamais le faire deux fois. */
+    var momentsDone: Set<String>
+        get() = sp.getStringSet("moments_done", emptySet()) ?: emptySet()
+        set(v) = sp.edit(commit = true) { putStringSet("moments_done", v) }
+
+    // --- Voyage ---
+    var travelFrom by string("travel_from")
+    var travelTo by string("travel_to")
+    var travelShift by int("travel_shift", 0)
+    var travelChecks: Set<String>
+        get() = sp.getStringSet("travel_checks", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("travel_checks", v) }
+
+    // --- Health Connect ---
+    var healthOn by bool("health_on", false)
+    var healthPerson by long("health_person", 0L)
+    var healthLast by long("health_last", 0L)
+    var healthSeen: Set<String>
+        get() = sp.getStringSet("health_seen", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("health_seen", v) }
+
+    /** « Tout effacer » : ce qui parle de la personne disparaît aussi des réglages. */
+    fun forget() {
+        careOn = false; careName = ""; carePhone = ""; careLast = ""
+        healthOn = false; healthPerson = 0; healthLast = 0; healthSeen = emptySet()
+        travelFrom = ""; travelTo = ""; travelShift = 0; travelChecks = emptySet()
+        momentsDone = emptySet()
+    }
+
     // --- Mises à jour ---
     var autoCheckUpdates by bool("auto_updates", true)
 
@@ -75,6 +128,9 @@ class Prefs(context: Context, name: String = "medifiche") {
     private val portable = listOf(
         "theme", "reminders_on", "snooze_min", "repeat_min", "stock_alerts", "expiry_alerts", "vaccine_alerts", "visit_alerts",
         "emergency_lock", "emergency_person", "lock_app", "person", "onboarded",
+        "news_auto", "news_alerts", "follow_alerts", "prevention_alerts",
+        // Le SMS à un proche doit être réactivé à la main sur un nouveau téléphone (l'autorisation n'y est pas)
+        "care_name", "care_phone", "care_delay", "care_drug",
     )
 
     fun exportJson(): String {

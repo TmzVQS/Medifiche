@@ -29,6 +29,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         val updateRepo = (findProperty("medificheUpdateRepo") as String?).orEmpty()
+        // Téléphones et tablettes ARM (tous les appareils Android vendus) : les autres variantes ne feraient qu'alourdir l'APK
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
@@ -67,10 +69,19 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // PDFBox embarque les polices chinoises, japonaises et coréennes : 6 Mo inutiles pour des comptes rendus français
+        ignoreAssetsPatterns += listOf("Adobe-*", "UniCNS*", "UniGB*", "UniJIS*", "UniKS*", "GB*", "83pv*", "90*", "B5*", "ETen*", "ETHK*", "HK*", "KSC*", "CNS*", "*RKSJ*", "EUC-*", "78*", "Ext-*", "Hankaku", "Hiragana", "Katakana", "Hojo*", "Add-*", "NWP-*", "WP-Symbol", "Roman", "V", "H")
+    }
+
     packaging {
         resources {
-            excludes += setOf("META-INF/*.kotlin_module", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+            excludes += setOf("META-INF/*.kotlin_module", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                // Tables de chiffrement post-quantique de BouncyCastle : PDFBox ne s'en sert pas (5 Mo)
+                "org/bouncycastle/pqc/**")
         }
+        // Bibliothèques natives compressées : 6 Mo de moins à télécharger à chaque mise à jour
+        jniLibs { useLegacyPackaging = true }
     }
 }
 
@@ -98,4 +109,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.zxing.core)
+    implementation(libs.pdfbox)
+    implementation(libs.tesseract)
+    implementation(libs.health.connect)
 }

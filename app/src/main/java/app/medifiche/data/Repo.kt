@@ -24,11 +24,12 @@ data class Alert(val key: String, val level: Level, val title: String, val text:
         data object Pharmacy : Target
         data class Vaccines(val personId: Long) : Target
         data class Visit(val id: Long) : Target
+        data class Prevention(val personId: Long) : Target
     }
 }
 
 /** Accès aux données pour l'interface : prévient les écrans à chaque changement. */
-class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {}) {
+class Repo(val db: Db, val prefs: Prefs, private val bdpm: Bdpm? = null, private val onChanged: () -> Unit = {}) {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
@@ -81,6 +82,15 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
     }
 
     /** Prises « si besoin » notées un jour. */
+    /** Prises « si besoin » d'une personne : (médicament, jour), pour les résumés des suivis guidés. */
+    fun neededDays(personId: Long): List<Pair<String, LocalDate>> {
+        val names = db.treatments(personId).filter { it.asNeeded }.associate { it.id to it.name }
+        if (names.isEmpty()) return emptyList()
+        return db.intakes(personId, 0, Long.MAX_VALUE).filter { it.status == IntakeStatus.TAKEN }.mapNotNull { i ->
+            names[i.treatmentId]?.let { it to java.time.Instant.ofEpochMilli(i.time).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+        }
+    }
+
     fun asNeededTaken(day: LocalDate, personId: Long?): List<Intake> {
         val zone = ZoneId.systemDefault()
         return db.intakes(personId, day.atStartOfDay(zone).toInstant().toEpochMilli(), day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
@@ -94,6 +104,7 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
         return ConsultSummary.build(
             person, visit, from, to,
             db.entries(person.id, fromMs, toMs), db.treatments(person.id), db.intakes(person.id, fromMs, toMs), db.vaccines(person.id),
+            labs = db.labs(person.id), changes = db.changes(person.id),
         )
     }
 
@@ -103,6 +114,7 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
         val persons = db.persons().associateBy { it.id }
         val many = persons.size > 1
         fun who(id: Long) = if (many) persons[id]?.name?.let { " ($it)" } ?: "" else ""
+        val changes = db.changes().groupBy { it.treatmentId }
         for (t in db.treatments(withArchived = false)) {
             if (!t.activeOn(today) && t.start.isBefore(today)) continue
             val left = t.daysLeft
@@ -114,6 +126,19 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
                     t.personId, Alert.Target.Treatment(t.id))
             } else if (stock != null && t.asNeeded && stock <= 0.0) {
                 out += Alert("stock:${t.id}:vide", Alert.Level.INFO, "${t.name}${who(t.personId)}", "Boîte vide.", t.personId, Alert.Target.Treatment(t.id))
+            }
+            if (t.cis.isNotEmpty()) bdpm?.let { b ->
+                b.shortage(t.cis, t.cip13)?.let { r ->
+                    out += Alert("rupture:${t.id}:${r.kind}:${r.since}", Alert.Level.WARN, "${r.label} : ${t.name}${who(t.personId)}",
+                        "Signalé par l'ANSM${r.since?.let { " depuis le ${Fmt.date(it)}" } ?: ""}. Ne changez rien seul : votre pharmacien vous dira quoi faire.", t.personId, Alert.Target.Treatment(t.id))
+                }
+                b.safety(t.cis, today).firstOrNull { ChronoUnit.DAYS.between(it.start, today) <= 60 }?.let { i ->
+                    out += Alert("info:${t.id}:${i.title.hashCode()}", Alert.Level.INFO, "Information de l'ANSM : ${t.name}", i.title, t.personId, Alert.Target.Treatment(t.id))
+                }
+            }
+            if (t.activeOn(today)) Effect.toAsk(changes[t.id].orEmpty(), today)?.let { ch ->
+                out += Alert("ressenti:${ch.id}", Alert.Level.INFO, "${t.name}${who(t.personId)} : comment ça va ?",
+                    "${if (ch.kind == ChangeKind.DOSE) "Dose changée" else "Commencé"} ${Fmt.ago(ch.date, today)}. Mieux ? Un effet gênant ?", t.personId, Alert.Target.Treatment(t.id))
             }
             t.prescriptionEnd?.let { end ->
                 val d = ChronoUnit.DAYS.between(today, end)
@@ -136,6 +161,11 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
             if (d <= 30) out += Alert("vaccin:${v.id}:$due", if (d < 0) Alert.Level.WARN else Alert.Level.INFO, "Rappel de vaccin : ${v.name}${who(v.personId)}",
                 if (d < 0) "Prévu le ${Fmt.date(due)}." else "À faire ${Fmt.ago(due, today)}.", v.personId, Alert.Target.Vaccines(v.personId))
         }
+        // Prévention : seulement ce qui a déjà été fait une fois et dont l'échéance est passée (les vaccins ont leurs propres rappels)
+        for (p in persons.values) for (i in Prevention.items(p, emptyList(), db.prevention(p.id), today)) {
+            if (i.status == Prevention.Status.DUE && i.vaccine == null) out += Alert("prev:${p.id}:${i.key}:${i.next}", Alert.Level.INFO, "${i.title}${who(p.id)}",
+                "Dernière fois : ${Fmt.date(i.last!!)}. À refaire.", p.id, Alert.Target.Prevention(p.id))
+        }
         for (v in db.visits()) {
             if (v.done) continue
             val at = v.date ?: continue
@@ -146,5 +176,13 @@ class Repo(val db: Db, val prefs: Prefs, private val onChanged: () -> Unit = {})
                 v.personId, Alert.Target.Visit(v.id))
         }
         return out.sortedByDescending { it.level.ordinal }
+    }
+
+    /** Ajoute une question au prochain rendez-vous (ou en prépare un, sans date). Renvoie son identifiant. */
+    fun ask(personId: Long, question: String): Long = write {
+        val now = LocalDateTime.now()
+        val next = visits(personId).filter { !it.done && (it.date == null || it.date.isAfter(now.minusHours(2))) }.minByOrNull { it.date ?: LocalDateTime.MAX }
+            ?: Visit(personId = personId, doctor = person(personId)?.doctorName.orEmpty())
+        if (question in next.questionList) next.id else save(next.copy(questions = (next.questionList + question).joinToString("\n")))
     }
 }

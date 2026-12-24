@@ -181,7 +181,8 @@ enum class Measure(val key: String, val label: String, val unit: String, val dec
     SPO2("spo2", "Saturation", "%", 0),
     GLUCOSE("glucose", "Glycémie", "g/L", 2),
     WEIGHT("weight", "Poids", "kg", 1),
-    PEAKFLOW("peakflow", "Débit de pointe", "L/min", 0);
+    PEAKFLOW("peakflow", "Débit de pointe", "L/min", 0),
+    SLEEP("sleep", "Sommeil", "h", 1);
 
     fun format(v: Double, v2: Double?): String =
         if (twoValues && v2 != null) "${Fmt.num(v, 0)}/${Fmt.num(v2, 0)} $unit" else "${Fmt.num(v, decimals)} $unit"

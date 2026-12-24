@@ -20,6 +20,8 @@ enum class Tab(val label: String) { HOME("Aujourd'hui"), MEDS("Traitements"), JO
 
 enum class Page(val title: String) {
     REMINDERS("Rappels et alertes"),
+    CARE("Prévenir un proche"),
+    HEALTH("Health Connect"),
     DRUG_BASE("Base des médicaments"),
     EMERGENCY("Fiche d'urgence"),
     LOCK("Verrouillage"),
@@ -65,6 +67,20 @@ sealed interface Route {
     data class DrugInfo(val cis: String, val code: BoxCode? = null) : Route { override val title = "Médicament" }
     data object Vaccines : Route { override val title = "Vaccins" }
     data object Emergency : Route { override val title = "Fiche d'urgence" }
+    data object Labs : Route { override val title = "Analyses de sang" }
+    /** Lecture d'un document (ou de plusieurs pages photographiées). */
+    data class LabRead(val uris: List<android.net.Uri>, val found: app.medifiche.labs.LabInbox.Found? = null) : Route { override val title = "Lecture" }
+    class LabEdit(val draft: LabDraft) : Route { override val title = if (draft.id == 0L) "Nouvelle prise de sang" else "Modifier la prise de sang" }
+    data class LabView(val id: Long) : Route { override val title = "Prise de sang" }
+    data class LabCompared(val before: java.time.LocalDate, val after: java.time.LocalDate) : Route { override val title = "Comparaison" }
+    data class AnalyteView(val personId: Long, val code: String, val name: String) : Route { override val title = name }
+    data object Guides : Route { override val title = "Suivis guidés" }
+    data class GuideView(val guide: app.medifiche.data.Guide) : Route { override val title = guide.label }
+    class GuideEntry(val draft: GuideDraft) : Route { override val title = draft.guide.label }
+    data object PreventionView : Route { override val title = "Prévention" }
+    data object Travel : Route { override val title = "Voyage" }
+    data object Documents : Route { override val title = "Ordonnances et documents" }
+    data class DocumentView(val id: Long) : Route { override val title = "Document" }
 }
 
 /** Formulaire affiché par cet écran. */
@@ -75,6 +91,8 @@ val Route.form: Draft? get() = when (this) {
     is Route.VaccineEdit -> draft
     is Route.PharmacyEdit -> draft
     is Route.VisitEdit -> draft
+    is Route.LabEdit -> draft
+    is Route.GuideEntry -> draft
     else -> null
 }
 

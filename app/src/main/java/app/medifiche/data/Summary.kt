@@ -1,5 +1,9 @@
 package app.medifiche.data
 
+import app.medifiche.labs.Lab
+import app.medifiche.labs.LabCompare
+import app.medifiche.labs.LabValue
+import app.medifiche.labs.State
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -55,7 +59,20 @@ data class ConsultSummary(
     val vaccines: List<Vaccine>,
     val entries: List<Entry>,
     val notes: List<Entry>,
+    /** Prises de sang (toutes : la comparaison remonte plus loin que la période). */
+    val labs: List<Lab> = emptyList(),
+    val changes: List<Change> = emptyList(),
 ) {
+    /** Dernière prise de sang et celle à laquelle la comparer (un an avant, sinon la précédente). */
+    val lastLab: Lab? get() = LabCompare.byDay(labs).firstOrNull { !it.date.isAfter(to) }
+    val labBefore: Lab? get() = lastLab?.let { l -> LabCompare.byDay(labs).let { all -> LabCompare.yearBefore(all, l) ?: LabCompare.previous(all, l) } }
+    /** La dernière prise de sang est assez récente pour figurer dans la fiche (6 mois). */
+    val showLab: Boolean get() = lastLab?.date?.isAfter(to.minusMonths(6)) == true
+    /** Résultats hors des valeurs de référence du laboratoire. */
+    fun outOfRange(): List<LabValue> = if (showLab) lastLab!!.values.filter { it.state == State.HIGH || it.state == State.LOW } else emptyList()
+    /** Traitements commencés, changés ou arrêtés pendant la période. */
+    val recentChanges: List<Change> get() = changes.filter { !it.date.isBefore(from) && !it.date.isAfter(to) && it.feeling != 0 || !it.date.isBefore(from) && !it.date.isAfter(to) && it.kind != ChangeKind.FEEDBACK }
+
     val days: Int get() = (ChronoUnit.DAYS.between(from, to) + 1).toInt()
 
     /** Quelques phrases « en bref », la première chose que lit le médecin. */
@@ -81,6 +98,12 @@ data class ConsultSummary(
             if (m.measure == Measure.TEMP && m.max >= 38.0) out += "Fièvre : jusqu'à ${Fmt.num(m.max, 1)} °C."
             if (m.measure == Measure.BP && m.max >= 140) out += "Tension : jusqu'à ${Fmt.num(m.max, 0)} mmHg de systolique (${m.count} mesures)."
         }
+        for (ch in recentChanges.sortedBy { it.date }) if (ch.kind != ChangeKind.FEEDBACK || ch.note.isNotBlank() || ch.feeling == 3)
+            out += "${ch.name} : ${ch.kind.label.lowercase()} le ${Fmt.date(ch.date)}" + listOf(ch.text, ch.note).filter { it.isNotBlank() }.joinToString(", ").let { if (it.isEmpty()) "." else " ($it)." }
+        outOfRange().takeIf { it.isNotEmpty() }?.let { l ->
+            out += "Prise de sang du ${Fmt.date(lastLab!!.date)}, hors des valeurs du laboratoire : " + l.take(8).joinToString(", ") { "${it.label} ${it.text()} (${if (it.state == State.HIGH) "haut" else "bas"})" } +
+                (if (l.size > 8) " et ${l.size - 8} autres" else "") + "."
+        }
         return out
     }
 
@@ -89,6 +112,7 @@ data class ConsultSummary(
             person: Person, visit: Visit?, from: LocalDate, to: LocalDate,
             entries: List<Entry>, treatments: List<Treatment>, intakes: List<Intake>, vaccines: List<Vaccine>,
             zone: ZoneId = ZoneId.systemDefault(), now: LocalDateTime = LocalDateTime.now(),
+            labs: List<Lab> = emptyList(), changes: List<Change> = emptyList(),
         ): ConsultSummary {
             fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
             val inRange = entries.filter { val d = day(it.time); !d.isBefore(from) && !d.isAfter(to) }
@@ -143,6 +167,7 @@ data class ConsultSummary(
                 person, visit, from, to, symptoms, measures, adh, vaccines,
                 inRange.sortedByDescending { it.time },
                 inRange.filter { it.kind == EntryKind.NOTE }.sortedByDescending { it.time },
+                labs, changes,
             )
         }
 
@@ -191,6 +216,11 @@ data class ConsultSummary(
                 if (a.asNeededCount > 0) append(" – pris ${a.asNeededCount} fois sur la période")
                 appendLine()
             }
+        }
+        if (showLab) lastLab?.let { l ->
+            appendLine(); appendLine("Prise de sang du ${Fmt.date(l.date)}" + (if (l.lab.isNotBlank()) " (${l.lab})" else ""))
+            for (v in l.values) appendLine("- ${v.label} : ${v.text()}${v.rangeText().let { if (it.isEmpty()) "" else " (réf. $it)" }}" +
+                when (v.state) { State.HIGH -> " – haut"; State.LOW -> " – bas"; else -> "" })
         }
         visit?.questionList?.takeIf { it.isNotEmpty() }?.let { q ->
             appendLine(); appendLine("Mes questions"); q.forEach { appendLine("- $it") }

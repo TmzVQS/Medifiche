@@ -2,4 +2,8 @@
 <resources>
     <color name="background">#FF0E1114</color>
     <color name="icon_background">#FF0F7F73</color>
+    <color name="widget_background">#FFFFFFFF</color>
+    <color name="widget_text">#FF16181D</color>
+    <color name="widget_sub">#FF5F6670</color>
+    <color name="widget_accent">#FF0B6B61</color>
 </resources>

@@ -52,6 +52,9 @@ class TreatmentDraft(t: Treatment) : Draft {
     }
 
     val id = t.id
+    val original = t
+    /** Pourquoi la dose change (historique du traitement). */
+    var changeNote by mutableStateOf("")
     val personId = t.personId
     var name by mutableStateOf(t.name)
     var cis by mutableStateOf(t.cis)

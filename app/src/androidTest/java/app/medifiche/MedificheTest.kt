@@ -5,6 +5,13 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.medifiche.data.BoxCode
+import app.medifiche.data.Change
+import app.medifiche.data.ChangeKind
+import app.medifiche.data.Follow
+import app.medifiche.data.PrevDone
+import app.medifiche.labs.Catalog
+import app.medifiche.labs.Lab
+import app.medifiche.labs.LabValue
 import app.medifiche.data.Dose
 import app.medifiche.data.Entry
 import app.medifiche.data.EntryKind
@@ -102,6 +109,16 @@ class MedificheTest {
         db.save(Entry(personId = leo, time = ms(today.minusDays(2).atTime(20, 0)), kind = EntryKind.SYMPTOM, name = "Toux", intensity = 6, triggers = "La nuit"))
         db.save(Entry(personId = leo, time = ms(today.minusDays(1).atTime(7, 0)), kind = EntryKind.MEASURE, name = "temp", value = 38.6))
         db.record(Intake(treatmentId = vento, personId = leo, planned = 0, time = ms(today.minusDays(2).atTime(22, 0)), status = IntakeStatus.TAKEN, qty = 2.0))
+
+        // Prises de sang sur trois ans, changement de dose, suivis et prévention
+        fun v(code: String, value: Double, unit: String, low: Double?, high: Double?) = LabValue(code = code, name = Catalog[code]!!.label, value = value, unit = unit, low = low, high = high)
+        for ((k, x) in listOf(listOf(12.9, 32.0, 5.4, 2.31, 0.95, 0.55), listOf(12.2, 18.0, 3.1, 2.12, 0.93, 0.56), listOf(11.2, 9.0, 2.1, 1.89, 0.92, 0.58)).withIndex())
+            db.save(Lab(personId = camille, date = today.minusDays(750L - 365 * k), lab = "Laboratoire des Tilleuls", values = listOf(v("hb", x[0], "g/dL", 11.5, 16.0), v("ferritin", x[1], "µg/L", 15.0, 150.0),
+                v("tsh", x[2], "mUI/L", 0.4, 4.0), v("chol", x[3], "g/L", null, 2.0), v("glucose", x[4], "g/L", 0.7, 1.1), v("hdl", x[5], "g/L", 0.4, null))))
+        db.save(Change(personId = camille, treatmentId = levo, name = "LEVOTHYROX 75 µg", date = today.minusDays(120), kind = ChangeKind.START, after = "1 comprimé à 7h30, tous les jours"))
+        db.save(Change(personId = camille, treatmentId = magne, name = "MAGNÉ B6", date = today.minusDays(20), kind = ChangeKind.START, after = "2 comprimés à 8h00, 2 comprimés à 20h00, tous les jours", note = "Contre les migraines"))
+        db.save(Follow(personId = camille, kind = "tension", start = today.minusDays(1)))
+        db.save(PrevDone(personId = camille, item = "dents", date = today.minusMonths(15)))
 
         db.save(Vaccine(personId = camille, name = "Diphtérie-Tétanos-Polio (DTP)", date = LocalDate.of(2013, 6, 3), lot = "X4512", nextDue = LocalDate.of(2033, 6, 3)))
         db.save(Vaccine(personId = camille, name = "Grippe", date = today.minusDays(400), nextDue = today.minusDays(35)))

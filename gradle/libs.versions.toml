@@ -12,6 +12,9 @@ desugar = "2.1.5"
 work = "2.12.0"
 camerax = "1.5.1"
 zxing = "3.5.3"
+pdfbox = "2.0.27.0"
+tesseract = "4.8.0"
+health = "1.1.0"
 
 [libraries]
 android-desugar = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
@@ -31,6 +34,9 @@ camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cam
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+pdfbox = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
+tesseract = { module = "com.github.adaptech-cz.Tesseract4Android:tesseract4android", version.ref = "tesseract" }
+health-connect = { module = "androidx.health.connect:connect-client", version.ref = "health" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

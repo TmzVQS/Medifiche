@@ -1,5 +1,7 @@
 package app.medifiche
 
+import androidx.activity.result.contract.ActivityResultContracts
+import android.app.KeyguardManager
 import kotlinx.coroutines.delay
 import app.medifiche.ui.form
 import app.medifiche.ui.Confirm
@@ -16,6 +18,8 @@ import app.medifiche.ui.FitLabel
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -79,6 +83,19 @@ import app.medifiche.ui.FindDrugScreen
 import app.medifiche.ui.HomeScreen
 import app.medifiche.ui.JournalScreen
 import app.medifiche.ui.LocalApp
+import app.medifiche.ui.AnalyteScreen
+import app.medifiche.ui.DocumentScreen
+import app.medifiche.ui.DocumentsScreen
+import app.medifiche.ui.GuideEntryScreen
+import app.medifiche.ui.GuideScreen
+import app.medifiche.ui.GuidesScreen
+import app.medifiche.ui.LabCompareScreen
+import app.medifiche.ui.LabEditScreen
+import app.medifiche.ui.LabReadScreen
+import app.medifiche.ui.LabScreen
+import app.medifiche.ui.LabsScreen
+import app.medifiche.ui.PreventionScreen
+import app.medifiche.ui.TravelScreen
 import app.medifiche.ui.LocalNav
 import app.medifiche.ui.MedificheTheme
 import app.medifiche.ui.MedsScreen
@@ -93,6 +110,7 @@ import app.medifiche.ui.QuickSheetScreen
 import app.medifiche.ui.RecordScreen
 import app.medifiche.ui.Route
 import app.medifiche.ui.ScanScreen
+import app.medifiche.ui.Page
 import app.medifiche.ui.SettingsScreen
 import app.medifiche.ui.SubScreen
 import app.medifiche.ui.SymptomScreen
@@ -112,6 +130,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as MedificheApp
+        if (savedInstanceState == null) received(intent)
         setContent {
             val theme by app.prefs.theme.collectAsState()
             MedificheTheme(theme) {
@@ -152,6 +171,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        received(intent)
+    }
+
+    /** Compte rendu d'analyses envoyé ou ouvert depuis une autre appli (e-mail, fichiers, Doctolib…). */
+    private fun received(i: Intent?) {
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // Android demande « pourquoi ces autorisations de santé ? » : la page de confidentialité répond
+        if (i.action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" || i.action == "android.intent.action.VIEW_PERMISSION_USAGE") { nav.push(Route.Sub(Page.ABOUT)); return }
+        val uris: List<Uri> = when (i.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(i.data)
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }.filter { it.scheme == "content" }.take(8)
+        if (uris.isNotEmpty()) nav.push(Route.LabRead(uris))
     }
 
     /** Mode consultation : l'écran reste allumé. */
@@ -159,7 +193,17 @@ class MainActivity : ComponentActivity() {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** Écran du code ouvert : au retour, onStart passe avant la réponse et ne doit pas le redemander. */
+    private var asking = false
+    private val confirmCode = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { asking = false; if (it.resultCode == RESULT_OK) nav.unlocked = true }
+
     private fun authenticate() {
+        if (Build.VERSION.SDK_INT < 29) {
+            // Android 9 : l'écran de verrouillage du téléphone (code, schéma ou empreinte)
+            @Suppress("DEPRECATION") val ask = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Déverrouiller Médifiche", null)
+            if (ask == null) nav.unlocked = true else if (!asking) { asking = true; confirmCode.launch(ask) }
+            return
+        }
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         val builder = BiometricPrompt.Builder(this).setTitle("Déverrouiller Médifiche")
         if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(authenticators)
@@ -295,6 +339,19 @@ private fun Root() {
                     is Route.FindDrug -> Box(sub) { FindDrugScreen(screen, padding) }
                     is Route.Scan -> Box(Modifier.fillMaxSize()) { ScanScreen(screen) }
                     is Route.DrugInfo -> Box(sub) { DrugInfoScreen(screen.cis, screen.code, padding) }
+                    is Route.Labs -> Box(sub) { LabsScreen(padding) }
+                    is Route.LabRead -> Box(sub) { LabReadScreen(screen, padding) }
+                    is Route.LabEdit -> Box(sub) { LabEditScreen(screen.draft, padding) }
+                    is Route.LabView -> Box(sub) { LabScreen(screen.id, padding) }
+                    is Route.LabCompared -> Box(sub) { LabCompareScreen(screen, padding) }
+                    is Route.AnalyteView -> Box(sub) { AnalyteScreen(screen, padding) }
+                    is Route.Guides -> Box(sub) { GuidesScreen(padding) }
+                    is Route.GuideView -> Box(sub) { GuideScreen(screen.guide, padding) }
+                    is Route.GuideEntry -> Box(sub) { GuideEntryScreen(screen.draft, padding) }
+                    is Route.PreventionView -> Box(sub) { PreventionScreen(padding) }
+                    is Route.Travel -> Box(sub) { TravelScreen(padding) }
+                    is Route.Documents -> Box(sub) { DocumentsScreen(padding) }
+                    is Route.DocumentView -> Box(sub) { DocumentScreen(screen.id, padding) }
                     is Route.Emergency -> Box(sub) { EmergencyScreen(padding) }
                     else -> Unit
                 }

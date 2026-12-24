@@ -21,6 +21,7 @@ import androidx.work.WorkerParameters
 import app.medifiche.MainActivity
 import app.medifiche.MedificheApp
 import app.medifiche.R
+import app.medifiche.data.Documents
 import app.medifiche.data.Fmt
 import app.medifiche.data.Intake
 import app.medifiche.data.IntakeStatus
@@ -111,6 +112,7 @@ object Reminders {
         }
         app.prefs.remindedUntil = now
         reschedule(context)
+        runCatching { NextDoseWidget.refresh(context) }
     }
 
     /** Après un redémarrage, Android a oublié les alarmes : rappels repoussés et répétitions compris. */
@@ -271,6 +273,9 @@ object Reminders {
                 "perime", "bientot" -> app.prefs.expiryAlerts
                 "vaccin" -> app.prefs.vaccineAlerts
                 "rdv" -> app.prefs.visitAlerts
+                "rupture", "info" -> app.prefs.newsAlerts
+                "ressenti" -> app.prefs.followAlerts
+                "prev" -> app.prefs.preventionAlerts
                 else -> true
             }
         }
@@ -304,8 +309,13 @@ object Reminders {
 
 class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        val app = applicationContext as MedificheApp
+        // Les ruptures d'abord : la vérification du jour en parle aussitôt
+        app.bdpm.newsIfDue()
         Reminders.dailyCheck(applicationContext)
         Reminders.sync(applicationContext)
+        Moments.sync(applicationContext)
+        runCatching { Documents.prune(applicationContext, app.db) }
         (applicationContext as MedificheApp).backup.autoIfDue()
         return Result.success()
     }
@@ -362,6 +372,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 Reminders.restoreLater(context)
                 Reminders.sync(context)
+                Moments.sync(context)
                 Reminders.scheduleDaily(context)
                 val app = context.applicationContext as MedificheApp
                 if (app.prefs.emergencyOnLock) EmergencyCard.show(context)

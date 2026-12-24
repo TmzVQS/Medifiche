@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.medifiche.data.Documents
 import app.medifiche.data.Fmt
 import app.medifiche.data.Person
 import app.medifiche.data.Suggestions
@@ -153,10 +157,17 @@ fun RecordScreen(padding: PaddingValues) {
         item { SectionTitle("Outils") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionTile("Analyses de sang", Icons.Default.Bloodtype, Modifier.weight(1f)) { nav.push(Route.Labs) }
+                ActionTile("Prévention", Icons.Default.EventAvailable, Modifier.weight(1f)) { nav.push(Route.PreventionView) }
+                ActionTile("Ordonnances", Icons.Default.Description, Modifier.weight(1f)) { nav.push(Route.Documents) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionTile("Fiche d'urgence", Icons.Default.WarningAmber, Modifier.weight(1f), tint = c.bad) { nav.push(Route.Emergency) }
                 ActionTile("Dossier en PDF", Icons.Default.PictureAsPdf, Modifier.weight(1f)) {
                     scope.launch {
-                        val f = withContext(Dispatchers.IO) { runCatching { app.pdf.record(me, app.db.treatments(me.id), app.db.vaccines(me.id)) } }
+                        val f = withContext(Dispatchers.IO) { runCatching { app.pdf.record(me, app.db.treatments(me.id), app.db.vaccines(me.id), app.db.labs(me.id)) } }
                         f.onSuccess { openPdf(context, it) }.onFailure { nav.toast = "PDF impossible : ${it.message}" }
                     }
                 }
@@ -310,11 +321,13 @@ fun PersonEditScreen(d: PersonDraft, padding: PaddingValues) {
         })
         if (d.id != 0L) SecondaryButton("Supprimer ${d.name.ifBlank { "cette personne" }}", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
-    if (confirmDelete) Confirm("Supprimer ${d.name} ?", "Sa fiche, ses traitements, son journal, ses vaccins et ses rendez-vous seront effacés de ce téléphone.", "Supprimer") { ok ->
+    if (confirmDelete) Confirm("Supprimer ${d.name} ?", "Sa fiche, ses traitements, son journal, ses prises de sang, ses vaccins, ses photos d'ordonnances et ses rendez-vous seront effacés de ce téléphone.", "Supprimer") { ok ->
         confirmDelete = false
         if (ok) {
             if (app.db.persons().size <= 1) { nav.toast = "Il faut garder au moins une personne"; return@Confirm }
             app.repo.write { deletePerson(d.id) }
+            if (app.prefs.healthPerson == d.id) app.prefs.healthOn = false
+            Documents.prune(app, app.db, now = true)
             app.prefs.setPerson(app.db.persons().first().id)
             nav.pop()
         }
@@ -410,6 +423,7 @@ fun Onboarding(onDone: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         listOf(
             Icons.Default.Medication to ("Pilulier" to "Rappels de prise, stock qui se termine, ordonnance à renouveler. Scannez la boîte : tout se remplit seul."),
+            Icons.Default.Bloodtype to ("Analyses de sang" to "Un PDF, une photo ou tout un dossier : Médifiche lit, explique et compare d'une année à l'autre."),
             Icons.Default.Edit to ("Journal" to "Notez symptômes et mesures quand ils arrivent, en quelques touches."),
             Icons.Default.PictureAsPdf to ("Fiche pour le médecin" to "Un résumé clair à envoyer avant le rendez-vous ou à montrer pendant."),
             Icons.Default.WarningAmber to ("Dossier et urgence" to "Allergies, antécédents, vaccins de toute la famille, et une fiche d'urgence."),

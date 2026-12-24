@@ -345,6 +345,7 @@ fun AlertRow(a: Alert) {
                 is Alert.Target.Treatment -> nav.push(Route.TreatmentView(t.id))
                 Alert.Target.Pharmacy -> nav.push(Route.Pharmacy)
                 is Alert.Target.Vaccines -> { app.prefs.setPerson(t.personId); nav.push(Route.Vaccines) }
+                is Alert.Target.Prevention -> { app.prefs.setPerson(t.personId); nav.push(Route.PreventionView) }
                 is Alert.Target.Visit -> nav.push(Route.VisitView(t.id))
             }
         }.padding(vertical = 8.dp),

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Sick
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +90,12 @@ fun JournalScreen(padding: PaddingValues) {
                 ActionTile("Symptôme", Icons.Default.Sick, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.SYMPTOM))) }
                 ActionTile("Mesure", Icons.Default.MonitorHeart, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.MEASURE))) }
                 ActionTile("Évènement", Icons.AutoMirrored.Filled.Notes, Modifier.weight(1f)) { nav.push(Route.EntryEdit(EntryDraft.new(me.id, EntryKind.NOTE))) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionTile("Suivis guidés", Icons.Default.Checklist, Modifier.weight(1f)) { nav.push(Route.Guides) }
+                ActionTile("Analyses de sang", Icons.Default.Bloodtype, Modifier.weight(1f)) { nav.push(Route.Labs) }
             }
         }
         item {
@@ -295,7 +303,7 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
                         Field(d.value, { d.value = it }, "Systolique (haut)", number = true, modifier = Modifier.weight(1f), placeholder = "120", error = error != null && parseNum(d.value) == null)
                         Field(d.value2, { d.value2 = it }, "Diastolique (bas)", number = true, modifier = Modifier.weight(1f), placeholder = "80")
                     } else Field(d.value, { d.value = it }, m.label, number = true, suffix = m.unit, error = error != null && parseNum(d.value) == null,
-                        placeholder = when (m) { Measure.TEMP -> "37,5"; Measure.PULSE -> "70"; Measure.SPO2 -> "98"; Measure.GLUCOSE -> "1,05"; Measure.WEIGHT -> "70"; else -> null })
+                        placeholder = when (m) { Measure.TEMP -> "37,5"; Measure.PULSE -> "70"; Measure.SPO2 -> "98"; Measure.GLUCOSE -> "1,05"; Measure.WEIGHT -> "70"; Measure.SLEEP -> "7,5"; else -> null })
                     if (m == Measure.BP) Text("Mesurez assis, au calme, après 5 minutes de repos.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 4.dp))
                 }
             }

@@ -89,18 +89,22 @@ object BackupCrypto {
 object BackupArchive {
     const val FORMAT = 1
 
-    fun pack(db: ByteArray, prefsJson: String, created: Long, appVersion: String): ByteArray {
+    /** [docs] : photos d'ordonnances (nom de fichier → contenu). */
+    fun pack(db: ByteArray, prefsJson: String, created: Long, appVersion: String, docs: Map<String, ByteArray> = emptyMap()): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { z ->
             fun put(name: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry() }
             put("info.json", JSONObject().put("format", FORMAT).put("created", created).put("app", appVersion).toString().toByteArray())
             put("prefs.json", prefsJson.toByteArray())
             put("medifiche.db", db)
+            docs.forEach { (name, bytes) -> put(DOCS + name, bytes) }
         }
         return out.toByteArray()
     }
 
-    class Content(val db: ByteArray, val prefsJson: String?, val created: Long, val appVersion: String)
+    class Content(val db: ByteArray, val prefsJson: String?, val created: Long, val appVersion: String, val docs: Map<String, ByteArray> = emptyMap())
+
+    private const val DOCS = "documents/"
 
     fun unpack(zip: ByteArray): Content {
         val files = mutableMapOf<String, ByteArray>()
@@ -110,7 +114,9 @@ object BackupArchive {
         val info = files["info.json"]?.let { JSONObject(String(it)) } ?: throw BackupException("Sauvegarde incomplète.")
         if (info.optInt("format") > FORMAT) throw BackupException("Sauvegarde faite par une version plus récente de Médifiche : mettez l'appli à jour.")
         val db = files["medifiche.db"] ?: throw BackupException("Sauvegarde incomplète.")
-        return Content(db, files["prefs.json"]?.let { String(it) }, info.optLong("created"), info.optString("app"))
+        return Content(db, files["prefs.json"]?.let { String(it) }, info.optLong("created"), info.optString("app"),
+            // Un nom de fichier venu d'ailleurs ne doit jamais pouvoir sortir du dossier
+            files.filterKeys { it.startsWith(DOCS) }.mapKeys { it.key.removePrefix(DOCS) }.filterKeys { Documents.validName(it) })
     }
 
     /** Nom de fichier d'une sauvegarde : trié par date dans n'importe quel explorateur. */
@@ -173,7 +179,8 @@ class Backup(
 
     fun setFolder(uri: Uri?, name: String) {
         prefs.backupFolder.takeIf { it.isNotEmpty() }?.let { old ->
-            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(old), FLAGS) }
+            // Le même dossier peut aussi être celui des analyses : son accès est alors gardé
+            if (old != prefs.labFolder) runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(old), FLAGS) }
         }
         if (uri != null) context.contentResolver.takePersistableUriPermission(uri, FLAGS)
         prefs.backupFolder = uri?.toString().orEmpty()
@@ -186,7 +193,7 @@ class Backup(
         val tmp = File(context.cacheDir, "backup-db.tmp")
         try {
             db.exportTo(tmp)
-            val zip = BackupArchive.pack(tmp.readBytes(), prefs.exportJson(), System.currentTimeMillis(), BuildConfig.VERSION_NAME)
+            val zip = BackupArchive.pack(tmp.readBytes(), prefs.exportJson(), System.currentTimeMillis(), BuildConfig.VERSION_NAME, Documents.all(context, db))
             return BackupArchive.fileName(LocalDateTime.now()) to BackupCrypto.encrypt(zip, pw.toCharArray())
         } finally { tmp.delete() }
     }
@@ -266,7 +273,10 @@ class Backup(
         val tmp = File(context.cacheDir, "restore-db.tmp")
         try {
             tmp.writeBytes(content.db)
+            // Les photos d'abord : une base restaurée ne doit pas montrer des documents absents
+            content.docs.forEach { (name, bytes) -> Documents.write(context, name, bytes) }
             val rows = db.restoreFrom(tmp)
+            Documents.prune(context, db)
             content.prefsJson?.let { prefs.importJson(it) }
             // Le mot de passe de la sauvegarde devient celui des prochaines (s'il n'y en avait pas)
             if (!hasPassword) setPassword(password)

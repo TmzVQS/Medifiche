@@ -1,0 +1,10 @@
+CREATE TABLE persons (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, birth TEXT, sex TEXT, blood TEXT, weight REAL, height REAL, allergies TEXT, conditions TEXT, notes TEXT, doctor_name TEXT, doctor_phone TEXT, doctor_email TEXT, emergency_name TEXT, emergency_phone TEXT, organ_donor INTEGER, ssn TEXT, color INTEGER);
+CREATE TABLE treatments (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, name TEXT NOT NULL, cis TEXT, cip13 TEXT, substances TEXT, form TEXT, unit TEXT, doses TEXT, day_mode TEXT, weekdays INTEGER, every_n INTEGER, as_needed INTEGER, max_per_day INTEGER, start TEXT, end_day TEXT, stock REAL, per_box INTEGER, alert_days INTEGER, reason TEXT, prescriber TEXT, notes TEXT, prescription_end TEXT, remind INTEGER, archived INTEGER);
+CREATE TABLE intakes (id INTEGER PRIMARY KEY AUTOINCREMENT, treatment INTEGER NOT NULL, person INTEGER NOT NULL, planned INTEGER NOT NULL, time INTEGER NOT NULL, status TEXT NOT NULL, qty REAL NOT NULL, note TEXT);
+CREATE INDEX intakes_time ON intakes (person, time);
+CREATE INDEX intakes_planned ON intakes (treatment, planned);
+CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, time INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, intensity INTEGER, value REAL, value2 REAL, duration INTEGER, areas TEXT, triggers TEXT, note TEXT);
+CREATE INDEX entries_time ON entries (person, time);
+CREATE TABLE vaccines (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, name TEXT NOT NULL, date TEXT NOT NULL, lot TEXT, next_due TEXT, notes TEXT);
+CREATE TABLE pharmacy (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, cis TEXT, cip13 TEXT, lot TEXT, expiry TEXT, qty INTEGER, opened TEXT, location TEXT, notes TEXT, to_buy INTEGER);
+CREATE TABLE visits (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, date TEXT, doctor TEXT, specialty TEXT, reason TEXT, questions TEXT, since TEXT, outcome TEXT, done INTEGER);

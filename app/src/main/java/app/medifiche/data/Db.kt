@@ -5,22 +5,52 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import app.medifiche.labs.Lab
+import app.medifiche.labs.LabValue
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** Base locale, uniquement sur le téléphone : famille, traitements, prises, journal, vaccins, pharmacie, rendez-vous. */
+/**
+ * Base locale, uniquement sur le téléphone : famille, traitements, prises, journal, vaccins, pharmacie, rendez-vous, analyses…
+ * Une nouvelle version ajoute des tables sans toucher aux colonnes existantes : une sauvegarde reste lisible dans les deux sens.
+ */
 class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(context, name, null, VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) = createSchema(db)
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) { createV2(db); seedStarts(db) }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(false) }
 
     companion object {
-        const val VERSION = 1
-        val TABLES = listOf("persons", "treatments", "intakes", "entries", "vaccines", "pharmacy", "visits")
+        const val VERSION = 2
+        val TABLES = listOf("persons", "treatments", "intakes", "entries", "vaccines", "pharmacy", "visits",
+            "changes", "labs", "lab_values", "follows", "prevention", "documents", "important")
+
+        /** Version 2 (1.1.0) : historique des traitements, analyses, suivis guidés, prévention, documents, prises importantes. */
+        fun createV2(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE changes (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, treatment INTEGER NOT NULL, name TEXT NOT NULL, " +
+                "date TEXT NOT NULL, kind TEXT NOT NULL, before_text TEXT, after_text TEXT, note TEXT, feeling INTEGER)")
+            db.execSQL("CREATE INDEX changes_treatment ON changes (treatment)")
+            db.execSQL("CREATE TABLE labs (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, date TEXT NOT NULL, lab TEXT, source TEXT, file TEXT, hash TEXT, notes TEXT)")
+            db.execSQL("CREATE INDEX labs_person ON labs (person, date)")
+            db.execSQL("CREATE TABLE lab_values (id INTEGER PRIMARY KEY AUTOINCREMENT, lab INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, " +
+                "op TEXT, unit TEXT, low REAL, high REAL)")
+            db.execSQL("CREATE INDEX lab_values_lab ON lab_values (lab)")
+            db.execSQL("CREATE TABLE follows (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, kind TEXT NOT NULL, start TEXT NOT NULL, end_day TEXT)")
+            db.execSQL("CREATE TABLE prevention (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, item TEXT NOT NULL, date TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, treatment INTEGER, name TEXT NOT NULL, date TEXT NOT NULL, file TEXT NOT NULL, note TEXT)")
+            db.execSQL("CREATE TABLE important (id INTEGER PRIMARY KEY)")
+        }
+
+        /** Traitements notés avant la version 2 : leur historique commence à leur date de début. */
+        fun seedStarts(db: SQLiteDatabase) {
+            db.execSQL("INSERT INTO changes (person, treatment, name, date, kind, before_text, after_text, note, feeling) " +
+                "SELECT person, id, name, start, 'START', '', '', '', 0 FROM treatments WHERE start IS NOT NULL")
+        }
 
         fun createSchema(db: SQLiteDatabase) {
             db.execSQL(
@@ -57,6 +87,7 @@ class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(co
                 "CREATE TABLE visits (id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, date TEXT, doctor TEXT, specialty TEXT, " +
                     "reason TEXT, questions TEXT, since TEXT, outcome TEXT, done INTEGER)"
             )
+            createV2(db)
         }
     }
 
@@ -82,7 +113,10 @@ class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(co
 
     /** Efface une personne et tout ce qui la concerne. */
     fun deletePerson(id: Long) = tx {
-        for (t in listOf("treatments", "intakes", "entries", "vaccines", "visits")) delete(t, "person = ?", arrayOf(id.toString()))
+        delete("lab_values", "lab IN (SELECT id FROM labs WHERE person = ?)", arrayOf(id.toString()))
+        delete("important", "id IN (SELECT id FROM treatments WHERE person = ?)", arrayOf(id.toString()))
+        for (t in listOf("treatments", "intakes", "entries", "vaccines", "visits", "changes", "labs", "follows", "prevention", "documents"))
+            delete(t, "person = ?", arrayOf(id.toString()))
         delete("persons", "id = ?", arrayOf(id.toString()))
     }
 
@@ -121,6 +155,10 @@ class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(co
 
     fun deleteTreatment(id: Long) = tx {
         delete("intakes", "treatment = ?", arrayOf(id.toString()))
+        delete("changes", "treatment = ?", arrayOf(id.toString()))
+        delete("important", "id = ?", arrayOf(id.toString()))
+        // La photo de l'ordonnance reste dans les documents de la personne
+        update("documents", ContentValues().apply { put("treatment", 0) }, "treatment = ?", arrayOf(id.toString()))
         delete("treatments", "id = ?", arrayOf(id.toString()))
     }
 
@@ -280,6 +318,110 @@ class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(co
 
     fun deleteVisit(id: Long) { writableDatabase.delete("visits", "id = ?", arrayOf(id.toString())) }
 
+    // ================================================================== Historique des traitements
+
+    private fun change(c: Cursor) = Change(
+        id = c.long("id"), personId = c.long("person"), treatmentId = c.long("treatment"), name = c.str("name"), date = c.date("date") ?: LocalDate.now(),
+        kind = runCatching { ChangeKind.valueOf(c.str("kind")) }.getOrDefault(ChangeKind.DOSE), before = c.str("before_text"), after = c.str("after_text"),
+        note = c.str("note"), feeling = c.int("feeling") ?: 0,
+    )
+
+    fun changes(personId: Long? = null): List<Change> = query("SELECT * FROM changes ${if (personId != null) "WHERE person = $personId" else ""} ORDER BY date DESC, id DESC", null, ::change)
+    fun changesOf(treatmentId: Long): List<Change> = query("SELECT * FROM changes WHERE treatment = ? ORDER BY date DESC, id DESC", arrayOf(treatmentId.toString()), ::change)
+
+    fun save(ch: Change): Long = upsert("changes", ch.id, ContentValues().apply {
+        put("person", ch.personId); put("treatment", ch.treatmentId); put("name", ch.name); put("date", ch.date.toString()); put("kind", ch.kind.name)
+        put("before_text", ch.before); put("after_text", ch.after); put("note", ch.note.trim()); put("feeling", ch.feeling)
+    })
+
+    fun deleteChange(id: Long) { writableDatabase.delete("changes", "id = ?", arrayOf(id.toString())) }
+
+    /** Enregistre un traitement et garde la trace de ce qui change (début, dose, arrêt, reprise). */
+    fun saveTracked(t: Treatment, note: String = "", today: LocalDate = LocalDate.now()): Long {
+        var id = 0L
+        tx {
+            val old = if (t.id > 0) treatment(t.id) else null
+            id = save(t)
+            Effect.diff(old, t.copy(id = id), today)?.let { save(it.copy(note = note)) }
+            // La date de début corrigée après coup corrige aussi l'historique
+            if (old != null && old.start != t.start) update("changes", ContentValues().apply { put("date", t.start.toString()) },
+                "treatment = ? AND kind = 'START' AND date = ?", arrayOf(id.toString(), old.start.toString()))
+        }
+        return id
+    }
+
+    // ================================================================== Analyses
+
+    /** Toutes les prises de sang, la plus récente d'abord, avec leurs résultats (deux requêtes en tout). */
+    fun labs(personId: Long? = null): List<Lab> {
+        val where = if (personId != null) "WHERE person = $personId" else ""
+        val values = HashMap<Long, MutableList<LabValue>>()
+        query("SELECT * FROM lab_values WHERE lab IN (SELECT id FROM labs $where) ORDER BY id") { c ->
+            values.getOrPut(c.long("lab")) { ArrayList() } += LabValue(c.long("id"), c.str("code"), c.str("name"), c.dbl("value") ?: 0.0, c.str("op"), c.str("unit"), c.dbl("low"), c.dbl("high"))
+        }
+        return query("SELECT * FROM labs $where ORDER BY date DESC, id DESC") { c ->
+            val id = c.long("id")
+            Lab(id, c.long("person"), c.date("date") ?: LocalDate.now(), c.str("lab"), c.str("source"), c.str("file"), c.str("hash"), c.str("notes"), values[id].orEmpty())
+        }
+    }
+
+    fun labHashes(): Set<String> = query("SELECT hash FROM labs WHERE hash <> ''") { it.str("hash") }.toSet()
+
+    fun save(l: Lab): Long {
+        var id = 0L
+        tx {
+            id = upsert("labs", l.id, ContentValues().apply {
+                put("person", l.personId); put("date", l.date.toString()); put("lab", l.lab.trim()); put("source", l.source); put("file", l.fileName)
+                put("hash", l.hash); put("notes", l.notes.trim())
+            })
+            delete("lab_values", "lab = ?", arrayOf(id.toString()))
+            for (v in l.values) insert("lab_values", null, ContentValues().apply {
+                put("lab", id); put("code", v.code); put("name", v.name.trim()); put("value", v.value); put("op", v.op); put("unit", v.unit); put("low", v.low); put("high", v.high)
+            })
+        }
+        return id
+    }
+
+    fun deleteLab(id: Long) = tx {
+        delete("lab_values", "lab = ?", arrayOf(id.toString()))
+        delete("labs", "id = ?", arrayOf(id.toString()))
+    }
+
+    // ================================================================== Suivis, prévention, documents, prises importantes
+
+    fun follows(personId: Long? = null): List<Follow> = query("SELECT * FROM follows ${if (personId != null) "WHERE person = $personId" else ""} ORDER BY start DESC, id DESC") { c ->
+        Follow(c.long("id"), c.long("person"), c.str("kind"), c.date("start") ?: LocalDate.now(), c.date("end_day"))
+    }
+
+    fun save(f: Follow): Long = upsert("follows", f.id, ContentValues().apply {
+        put("person", f.personId); put("kind", f.kind); put("start", f.start.toString()); put("end_day", f.end?.toString())
+    })
+
+    fun deleteFollow(id: Long) { writableDatabase.delete("follows", "id = ?", arrayOf(id.toString())) }
+
+    fun prevention(personId: Long): List<PrevDone> = query("SELECT * FROM prevention WHERE person = ? ORDER BY date DESC", arrayOf(personId.toString())) { c ->
+        PrevDone(c.long("id"), c.long("person"), c.str("item"), c.date("date") ?: LocalDate.now())
+    }
+
+    fun save(d: PrevDone): Long = upsert("prevention", d.id, ContentValues().apply { put("person", d.personId); put("item", d.item); put("date", d.date.toString()) })
+    fun deletePrevention(personId: Long, item: String) { writableDatabase.delete("prevention", "person = ? AND item = ?", arrayOf(personId.toString(), item)) }
+
+    private fun document(c: Cursor) = Document(c.long("id"), c.long("person"), c.int("treatment")?.toLong() ?: 0L, c.str("name"), c.date("date") ?: LocalDate.now(), c.str("file"), c.str("note"))
+    fun documents(personId: Long? = null): List<Document> = query("SELECT * FROM documents ${if (personId != null) "WHERE person = $personId" else ""} ORDER BY date DESC, id DESC", null, ::document)
+
+    fun save(d: Document): Long = upsert("documents", d.id, ContentValues().apply {
+        put("person", d.personId); put("treatment", d.treatmentId); put("name", d.name.trim()); put("date", d.date.toString()); put("file", d.file); put("note", d.note.trim())
+    })
+
+    fun deleteDocument(id: Long) { writableDatabase.delete("documents", "id = ?", arrayOf(id.toString())) }
+
+    /** Traitements dont un oubli prévient un proche. */
+    fun important(): Set<Long> = query("SELECT id FROM important") { it.long("id") }.toSet()
+    fun setImportant(treatmentId: Long, on: Boolean) {
+        if (on) writableDatabase.insertWithOnConflict("important", null, ContentValues().apply { put("id", treatmentId) }, SQLiteDatabase.CONFLICT_REPLACE)
+        else writableDatabase.delete("important", "id = ?", arrayOf(treatmentId.toString()))
+    }
+
     // ================================================================== Sauvegarde
 
     /** Copie complète de la base dans un fichier SQLite à part (contenu d'une sauvegarde). */
@@ -310,10 +452,15 @@ class Db(context: Context, name: String? = "medifiche.db") : SQLiteOpenHelper(co
                 for (t in TABLES) if (t in tables) inp.rawQuery("SELECT * FROM $t", null).use { c ->
                     while (c.moveToNext()) { insertWithOnConflict(t, null, c.values(), SQLiteDatabase.CONFLICT_REPLACE); n++ }
                 }
+                // Sauvegarde faite avant la version 1.1
+                if ("changes" !in tables) seedStarts(this)
             }
         }
         return n
     }
+
+    /** Plusieurs écritures d'un coup (une seule sur le disque). */
+    fun bulk(block: Db.() -> Unit) = tx { this@Db.block() }
 
     fun deleteAll() = tx { for (t in TABLES) delete(t, null, null) }
 

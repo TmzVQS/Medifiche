@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -53,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import app.medifiche.BuildConfig
 import app.medifiche.data.BackupCrypto
 import app.medifiche.data.BackupException
+import app.medifiche.data.Documents
 import app.medifiche.data.Fmt
+import app.medifiche.reminders.Moments
 import app.medifiche.reminders.EmergencyCard
 import app.medifiche.reminders.Reminders
 import app.medifiche.update.Updater
@@ -72,6 +76,8 @@ fun SettingsScreen(padding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MvCard {
             RowItem(Page.REMINDERS.title, "Heures de rappel, stock, péremptions, vaccins", Icons.Default.NotificationsActive, onClick = { nav.push(Route.Sub(Page.REMINDERS)) })
+            RowItem(Page.CARE.title, if (app.prefs.careOn) "SMS à ${app.prefs.careName.ifBlank { app.prefs.carePhone }}" else "Un SMS si une prise importante est oubliée", Icons.Default.Sms, onClick = { nav.push(Route.Sub(Page.CARE)) })
+            RowItem(Page.HEALTH.title, if (app.prefs.healthOn) "Importe la tension, le poids, le sommeil…" else "Reprendre les mesures d'une montre ou d'une balance", Icons.Default.MonitorHeart, onClick = { nav.push(Route.Sub(Page.HEALTH)) })
             RowItem(Page.DRUG_BASE.title, if (app.bdpm.installed) "${app.prefs.bdpmCount} médicaments, à jour du ${Fmt.date(Instant.ofEpochMilli(app.prefs.bdpmDate).atZone(ZoneId.systemDefault()).toLocalDate())}" else "Pas encore téléchargée",
                 Icons.Default.Medication, onClick = { nav.push(Route.Sub(Page.DRUG_BASE)) })
             RowItem(Page.EMERGENCY.title, if (app.prefs.emergencyOnLock) "Visible sur l'écran verrouillé" else "QR code, écran verrouillé", Icons.Default.WarningAmber, c.bad,
@@ -89,11 +95,15 @@ fun SettingsScreen(padding: PaddingValues) {
         }
         SecondaryButton("Effacer toutes les données", { wipe = true }, icon = Icons.Default.DeleteForever, color = c.bad)
     }
-    if (wipe) Confirm("Tout effacer ?", "Toute la famille, les traitements, le journal, les vaccins, l'armoire et les rendez-vous seront effacés de ce téléphone. Les sauvegardes déjà faites ne sont pas touchées.",
+    if (wipe) Confirm("Tout effacer ?", "Toute la famille, les traitements, le journal, les vaccins, l'armoire, les prises de sang, les photos d'ordonnances et les rendez-vous seront effacés de ce téléphone. Les sauvegardes déjà faites ne sont pas touchées.",
         "Tout effacer") { ok ->
         wipe = false
         if (ok) {
+            app.labs.stop()
             app.db.deleteAll()
+            Documents.prune(context, app.db, now = true)
+            app.prefs.forget()
+            app.labs.setFolder(null, "")
             app.prefs.onboarded = false
             app.prefs.pendingReminders = emptySet()
             androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
@@ -115,6 +125,8 @@ fun SubScreen(page: Page, padding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (page) {
             Page.REMINDERS -> RemindersPage()
+            Page.CARE -> CarePage()
+            Page.HEALTH -> HealthPage()
             Page.DRUG_BASE -> DrugBasePage()
             Page.EMERGENCY -> Unit
             Page.LOCK -> LockPage()
@@ -141,6 +153,9 @@ private fun RemindersPage() {
     var expiry by remember { mutableStateOf(p.expiryAlerts) }
     var vacc by remember { mutableStateOf(p.vaccineAlerts) }
     var visit by remember { mutableStateOf(p.visitAlerts) }
+    var news by remember { mutableStateOf(p.newsAlerts) }
+    var follow by remember { mutableStateOf(p.followAlerts) }
+    var prev by remember { mutableStateOf(p.preventionAlerts) }
     MvCard {
         SwitchRow("Rappels de prise", "Une notification à l'heure de chaque prise, avec « Pris », « Plus tard » et « Sauter »", on) {
             on = it; p.remindersOn = it; Reminders.sync(context, window = 0)
@@ -170,6 +185,9 @@ private fun RemindersPage() {
         SwitchRow("Médicaments bientôt périmés", null, expiry) { expiry = it; p.expiryAlerts = it }
         SwitchRow("Rappels de vaccins", null, vacc) { vacc = it; p.vaccineAlerts = it }
         SwitchRow("Rendez-vous des prochains jours", null, visit) { visit = it; p.visitAlerts = it }
+        SwitchRow("Ruptures et informations de sécurité (ANSM)", null, news) { news = it; p.newsAlerts = it }
+        SwitchRow("Comment ça va après un nouveau traitement, relevé de tension", null, follow) { follow = it; p.followAlerts = it; Moments.syncSoon(context) }
+        SwitchRow("Dépistages et contrôles à refaire", null, prev) { prev = it; p.preventionAlerts = it }
     }
     MvCard {
         Text("Les rappels n'arrivent pas ?", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -188,7 +206,11 @@ private fun RemindersPage() {
 @Composable
 private fun DrugBasePage() {
     val app = LocalApp.current
+    val nav = LocalNav.current
     val c = Palette.colors
+    val scope = rememberCoroutineScope()
+    var auto by remember { mutableStateOf(app.prefs.newsAuto) }
+    var busy by remember { mutableStateOf(false) }
     MvCard {
         Text("Base de données publique des médicaments", style = MaterialTheme.typography.titleMedium, color = c.text)
         Text("Publiée par l'ANSM (licence ouverte). Elle sert à reconnaître une boîte par son code, à chercher un médicament par son nom et à afficher sa composition. " +
@@ -196,6 +218,11 @@ private fun DrugBasePage() {
         Spacer(Modifier.height(6.dp))
         Text(if (app.bdpm.installed) "${app.prefs.bdpmCount} médicaments · mise à jour du ${Fmt.date(Instant.ofEpochMilli(app.prefs.bdpmDate).atZone(ZoneId.systemDefault()).toLocalDate())}"
             else "Pas encore téléchargée.", color = c.text)
+        if (app.bdpm.installed) {
+            Text(if (app.prefs.newsDate > 0) "Ruptures et informations de sécurité : ${backupAgo(app.prefs.newsDate)}" else "Ruptures et informations de sécurité : pas encore téléchargées.", color = c.text)
+            SwitchRow("Les garder à jour", "Le fichier complet est téléchargé tous les 3 jours : personne ne sait quels médicaments vous prenez", auto) { auto = it; app.prefs.newsAuto = it }
+            TextButton({ scope.launch { busy = true; val ok = app.bdpm.newsIfDue(force = true); if (ok) app.repo.changed(); busy = false; nav.toast = if (ok) "Informations à jour" else "Téléchargement impossible" } }, enabled = !busy) { Text(if (busy) "Téléchargement…" else "Mettre à jour maintenant", color = c.accent) }
+        }
     }
     DrugBaseCard()
 }
@@ -272,18 +299,20 @@ private fun AboutPage() {
         Text("Confidentialité", style = MaterialTheme.typography.titleMedium, color = c.text)
         Text(
             "• Tout reste sur ce téléphone, dans le stockage privé de Médifiche (exclu des sauvegardes d'Android). Pas de compte, pas de cloud, pas de publicité, aucune statistique d'usage.\n" +
-                "• Internet ne sert qu'à télécharger la base publique des médicaments, à ouvrir une notice si vous le demandez et à vérifier les mises à jour.\n" +
+                "• Internet ne sert qu'à télécharger la base publique des médicaments (avec les ruptures et informations de sécurité), à ouvrir une page officielle si vous le demandez et à vérifier les mises à jour.\n" +
+                "• Vos prises de sang (PDF ou photo) sont lues par le téléphone lui-même, sans Internet. Le dossier que vous choisissez est lu, jamais modifié.\n" +
+                "• Un SMS ne part que si vous activez « Prévenir un proche ». Health Connect n'est lu que si vous l'activez.\n" +
                 "• Une fiche ou un dossier ne quitte le téléphone que si vous l'envoyez ; les fichiers temporaires sont effacés au bout d'une heure.\n" +
                 "• Réglages › Sauvegarde garde une copie chiffrée par votre mot de passe, là où vous le choisissez.",
             style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
         )
         Spacer(Modifier.height(12.dp))
         Text("Avertissement", style = MaterialTheme.typography.titleMedium, color = c.text)
-        Text("Médifiche n'est pas un dispositif médical. Elle ne vérifie ni les doses ni les interactions entre médicaments : suivez l'ordonnance, la notice et l'avis de votre médecin ou pharmacien. " +
+        Text("Médifiche n'est pas un dispositif médical. Elle ne vérifie ni les doses ni les interactions entre médicaments, et n'interprète pas vos analyses : suivez l'ordonnance, la notice et l'avis de votre médecin ou pharmacien. " +
             "En cas d'urgence, appelez le 15 (SAMU) ou le 112.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
         Spacer(Modifier.height(12.dp))
         Text("Sources", style = MaterialTheme.typography.titleMedium, color = c.text)
-        Text("Base de données publique des médicaments (ANSM, licence ouverte Etalab). Lecture des codes : ZXing (Apache 2.0).",
+        Text("Base de données publique des médicaments (ANSM, licence ouverte Etalab). Lecture des codes : ZXing (Apache 2.0). Lecture des PDF : PDFBox (Apache 2.0). Lecture des photos : Tesseract (Apache 2.0). Prévention : calendrier des vaccinations 2026 (ministère de la Santé) et Assurance maladie. Repère de tension à la maison : Haute Autorité de santé.",
             style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
     }
 }

@@ -12,6 +12,13 @@ import app.medifiche.data.ConsultSummary
 import app.medifiche.data.Entry
 import app.medifiche.data.EntryKind
 import app.medifiche.data.Fmt
+import app.medifiche.data.Follow
+import app.medifiche.data.Guide
+import app.medifiche.data.GuideStats
+import app.medifiche.data.Travel
+import app.medifiche.labs.Lab
+import app.medifiche.labs.LabCompare
+import app.medifiche.labs.State
 import app.medifiche.data.Person
 import app.medifiche.data.Treatment
 import app.medifiche.data.Vaccine
@@ -95,6 +102,15 @@ class Pdf(private val context: Context) {
             }
         }
 
+        if (s.recentChanges.isNotEmpty()) {
+            w.section("Changements de traitement", 50f)
+            val widths = floatArrayOf(66f, 120f, 84f, 245f)
+            w.row(listOf("Date", "Médicament", "Quoi", "Détail"), widths, header = true)
+            s.recentChanges.take(15).forEachIndexed { i, ch -> w.row(listOf(Fmt.date(ch.date), ch.name, ch.kind.label, listOf(ch.text, ch.note).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "–" }), widths, shaded = i % 2 == 1) }
+        }
+
+        if (s.showLab) s.lastLab?.let { l -> w.lab(l, s.labBefore) }
+
         if (p.conditionList.isNotEmpty()) { w.section("Antécédents", 30f); p.conditionList.forEach { w.bullet(it) } }
 
         val recentVacc = s.vaccines.sortedByDescending { it.date }.distinctBy { it.name.lowercase() }.take(6)
@@ -138,9 +154,66 @@ class Pdf(private val context: Context) {
         return listOf(`when`, e.title, value, details)
     }
 
+    // ================================================================== Suivi guidé et voyage
+
+    fun guide(p: Person, g: Guide, all: List<Entry>, follows: List<Follow>, needed: List<Pair<String, LocalDate>> = emptyList()): File = write(fileName("Suivi-${g.key}", p), "suivi ${g.label.lowercase()}") { w ->
+        w.header("Suivi : ${g.label.lowercase()}", "Établi le ${Fmt.date(LocalDate.now())}")
+        w.identity(p)
+        if (g == Guide.BP) for (f in follows.take(3)) {
+            val r = GuideStats.bp(all, f.start)
+            if (r.done == 0) continue
+            w.section("Automesure du ${Fmt.date(f.start)} au ${Fmt.date(f.start.plusDays(2))}", 120f)
+            val widths = floatArrayOf(95f, 210f, 210f)
+            w.row(listOf("Jour", "Matin (haute/basse)", "Soir (haute/basse)"), widths, header = true)
+            r.slots.groupBy { it.day }.toList().forEachIndexed { i, (d, s) ->
+                fun t(ev: Boolean) = s.first { it.evening == ev }.readings.joinToString("     ") { "${Fmt.num(it.value!!, 0)}/${Fmt.num(it.value2!!, 0)}" }.ifEmpty { "–" }
+                w.row(listOf(Fmt.dayShort(d), t(false), t(true)), widths, shaded = i % 2 == 1)
+            }
+            w.space(6f)
+            w.paragraph("Moyenne des ${r.done} mesures : ${Fmt.num(r.sys!!, 0)}/${Fmt.num(r.dia!!, 0)} mmHg" + if (r.complete) "" else " (relevé incomplet, 18 mesures prévues)", Styles.bodyBig)
+        }
+        val now = java.time.YearMonth.now()
+        w.section("Mois par mois", 60f)
+        var any = false
+        for (k in 0L..5L) {
+            val ym = now.minusMonths(k)
+            val rows = GuideStats.month(g, all, ym, needed = needed)
+            if (rows.isEmpty()) continue
+            any = true
+            w.paragraph(Fmt.monthYear(ym.atDay(1)), Styles.bodyBold)
+            rows.forEach { (a, b) -> w.keyValue(a, b, 230f) }
+            w.space(6f)
+        }
+        if (!any) w.paragraph("Rien de noté ces six derniers mois.", Styles.muted)
+        val log = GuideStats.mine(g, all).sortedByDescending { it.time }.take(MAX_LOG)
+        if (log.isNotEmpty()) {
+            w.section("Détail", 50f)
+            val widths = floatArrayOf(92f, 112f, 78f, 233f)
+            w.row(listOf("Quand", "Quoi", "Valeur", "Détails"), widths, header = true)
+            log.forEachIndexed { i, e -> w.row(logRow(e), widths, shaded = i % 2 == 1) }
+        }
+        w.space(10f)
+        w.paragraph("Document préparé par le patient avec Médifiche ${BuildConfig.VERSION_NAME} à partir de ses propres mesures ; il ne constitue pas un diagnostic.", Styles.small)
+    }
+
+    fun travel(p: Person, needs: List<Travel.Need>, asNeeded: List<Treatment>, from: LocalDate, to: LocalDate): File = write(fileName("Voyage", p), "liste de traitements") { w ->
+        w.header("Traitements en voyage", "Du ${Fmt.date(from)} au ${Fmt.date(to)}")
+        w.identity(p)
+        w.allergies(p)
+        w.section("Traitements", 50f)
+        val widths = floatArrayOf(140f, 150f, 145f, 80f)
+        w.row(listOf("Médicament", "Substance active (DCI)", "Posologie", "Quantité"), widths, header = true)
+        (needs.map { it.treatment to Fmt.units(it.units, it.treatment.unit) } + asNeeded.map { it to "si besoin" }).forEachIndexed { i, (t, q) ->
+            w.row(listOf(t.name, t.substances.ifBlank { "–" }, t.scheduleText(), q), widths, shaded = i % 2 == 1)
+        }
+        if (p.conditionList.isNotEmpty()) { w.section("Antécédents", 30f); p.conditionList.forEach { w.bullet(it) } }
+        w.space(10f)
+        w.paragraph("Liste établie par le patient avec Médifiche ${BuildConfig.VERSION_NAME}. Elle ne remplace pas l'ordonnance, à emporter avec les médicaments dans leur boîte d'origine.", Styles.small)
+    }
+
     // ================================================================== Dossier complet
 
-    fun record(p: Person, treatments: List<Treatment>, vaccines: List<Vaccine>): File = write(fileName("Dossier", p), "dossier médical") { w ->
+    fun record(p: Person, treatments: List<Treatment>, vaccines: List<Vaccine>, labs: List<Lab> = emptyList()): File = write(fileName("Dossier", p), "dossier médical") { w ->
         w.header("Dossier médical", "À jour le ${Fmt.date(LocalDate.now())}")
         w.identity(p)
         w.allergies(p)
@@ -173,6 +246,8 @@ class Pdf(private val context: Context) {
                 w.row(listOf(t.name, "${Fmt.monthYear(t.start)} – ${t.end?.let { Fmt.monthYear(it) } ?: "?"}", t.reason.ifBlank { "–" }), widths, shaded = i % 2 == 1)
             }
         }
+        val byDay = LabCompare.byDay(labs)
+        byDay.firstOrNull()?.let { l -> w.lab(l, LabCompare.yearBefore(byDay, l) ?: LabCompare.previous(byDay, l)) }
         if (vaccines.isNotEmpty()) {
             w.section("Vaccinations", 50f)
             val widths = floatArrayOf(200f, 80f, 110f, 125f)
@@ -303,11 +378,24 @@ class Pdf(private val context: Context) {
             }
         }
 
-        fun keyValue(k: String, v: String) {
-            wrap(v, Styles.body, W - 2 * M - 130f).ifEmpty { listOf("") }.forEachIndexed { i, l ->
+        /** Une prise de sang, avec la précédente en regard. */
+        fun lab(l: Lab, before: Lab?) {
+            section("Prise de sang du ${Fmt.date(l.date)}" + if (l.lab.isNotBlank()) " (${clip(l.lab, Styles.h2, 220f)})" else "", 60f)
+            val rows = before?.let { LabCompare.compare(it, l).rows.associateBy { r -> r.code } }.orEmpty()
+            val widths = floatArrayOf(165f, 90f, 100f, 60f, 100f)
+            row(listOf("Analyse", "Résultat", "Référence", "", if (before != null) "Le ${Fmt.date(before.date)}" else ""), widths, header = true)
+            l.values.forEachIndexed { i, v ->
+                row(listOf(v.label, v.text(), v.rangeText().ifEmpty { "–" }, when (v.state) { State.HIGH -> "haut"; State.LOW -> "bas"; else -> "" }, rows[v.code]?.before?.text().orEmpty()), widths, shaded = i % 2 == 1)
+            }
+            space(4f)
+            paragraph("Recopié du compte rendu du laboratoire, qui seul fait foi.", Styles.small)
+        }
+
+        fun keyValue(k: String, v: String, at: Float = 130f) {
+            wrap(v, Styles.body, W - 2 * M - at).ifEmpty { listOf("") }.forEachIndexed { i, l ->
                 ensure(15f)
                 if (i == 0) canvas.drawText(k, M, y + 10f, Styles.label)
-                canvas.drawText(l, M + 130f, y + 10f, Styles.body)
+                canvas.drawText(l, M + at, y + 10f, Styles.body)
                 y += 15f
             }
         }

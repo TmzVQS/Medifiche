@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.medifiche.data.DayMode
+import app.medifiche.data.Effect
 import app.medifiche.data.Dose
 import app.medifiche.data.Drug
 import app.medifiche.data.Fmt
@@ -118,6 +120,7 @@ fun MedsScreen(padding: PaddingValues) {
                 }
                 ActionTile("Chercher par nom", Icons.Default.Search, Modifier.weight(1f)) { startAddTreatment(nav, me.id) }
                 ActionTile("Armoire à pharmacie", Icons.Default.Inventory2, Modifier.weight(1f)) { nav.push(Route.Pharmacy) }
+                ActionTile("Voyage", Icons.Default.Luggage, Modifier.weight(1f)) { nav.push(Route.Travel) }
             }
         }
         if (list.isEmpty()) item {
@@ -175,6 +178,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
     val (t, adh, hist) = data ?: return
     var stockPrompt by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf(false) }
     val drug by load(t.cis) { if (t.cis.isNotEmpty()) bdpm.byCis(t.cis) else null }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
@@ -193,6 +197,9 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             if (t.archived) Text("Traitement arrêté", color = c.warn, style = MaterialTheme.typography.labelLarge)
         }
 
+        FollowCards(t)
+        OfficialCards(t.cis, t.cip13, t.name, t.personId)
+
         // ---- Stock
         MvCard {
             Text("Stock", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -205,7 +212,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
                     style = MaterialTheme.typography.bodyLarge, color = if (left != null && left <= t.alertDays) c.warn else c.text)
                 if (left != null) Text("Fin estimée : ${Fmt.date(LocalDate.now().plusDays(left.toLong()))}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    if (t.perBox > 0) Chip("+ 1 boîte (${t.perBox})", false, {
+                    if (t.perBox > 0) Chip("1 boîte (${t.perBox})", false, {
                         app.repo.write { setStock(t.id, (t.stock) + t.perBox) }; nav.toast = "Boîte ajoutée au stock"
                     }, icon = Icons.Default.Add)
                     Chip("Corriger", false, { stockPrompt = true }, icon = Icons.Default.Edit)
@@ -241,6 +248,8 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             }
         }
 
+        DocumentsCard(t.personId, t.id)
+
         // ---- Notice
         if (t.cis.isNotEmpty()) MvCard(onClick = { openUrl(context, Drug.notice(t.cis)) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,12 +263,18 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
 
         PrimaryButton("Modifier", { nav.push(Route.TreatmentEdit(TreatmentDraft(t))) }, icon = Icons.Default.Edit)
         SecondaryButton(if (t.archived) "Reprendre ce traitement" else "Arrêter ce traitement", {
-            app.repo.write { save(t.copy(archived = !t.archived, end = if (!t.archived) minOf(t.end ?: nav.today, nav.today) else null)) }
-            nav.toast = if (t.archived) "Traitement repris" else "Traitement arrêté : il reste dans l'historique"
+            if (t.archived) { app.repo.write { saveTracked(t.copy(archived = false, end = null)) }; nav.toast = "Traitement repris" } else stopping = true
         }, icon = if (t.archived) Icons.Default.Unarchive else Icons.Default.Archive)
         SecondaryButton("Supprimer", { confirmDelete = true }, icon = Icons.Default.Delete, color = c.bad)
     }
 
+    if (stopping) TextPrompt("Arrêter ${t.name} ?", "", hint = "Pourquoi ? (facultatif) Certains traitements ne s'arrêtent pas d'un coup : demandez à votre médecin.") { why ->
+        stopping = false
+        if (why != null) {
+            app.repo.write { saveTracked(t.copy(archived = true, end = minOf(t.end ?: nav.today, nav.today)), why.trim()) }
+            nav.toast = "Traitement arrêté : il reste dans l'historique"
+        }
+    }
     if (stockPrompt) TextPrompt("Combien en reste-t-il ?", t.stock?.let { Fmt.num(it, 2) } ?: "", number = true,
         hint = "En ${if (t.unit.length <= 2) t.unit else t.unit + "s"} (par exemple 28).") { v ->
         stockPrompt = false
@@ -392,12 +407,17 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             }
         }
 
+        if (d.id != 0L && Effect.diff(d.original, d.build(), nav.today) != null) MvCard(color = c.accent.copy(alpha = 0.10f)) {
+            Text("La posologie change", style = MaterialTheme.typography.titleMedium, color = c.text)
+            Text("Ce changement sera daté dans l'historique, pour comparer avant et après.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            Field(d.changeNote, { d.changeNote = it }, "Pourquoi ? (facultatif)", placeholder = "Décision du médecin, effet insuffisant…", modifier = Modifier.padding(top = 6.dp))
+        }
         error?.let { Text(it, color = c.bad, style = MaterialTheme.typography.bodyMedium) }
         PrimaryButton(if (d.id == 0L) "Ajouter le traitement" else "Enregistrer", {
             error = d.problem()
             if (error != null) return@PrimaryButton
             val t = d.build()
-            val id = app.repo.write { save(t) }
+            val id = app.repo.write { saveTracked(t, d.changeNote.trim()) }
             nav.toast = if (d.id == 0L) "${t.name} ajouté" else "Enregistré"
             nav.replace(Route.TreatmentView(id))
         })

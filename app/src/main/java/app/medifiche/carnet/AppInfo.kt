@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import app.medifiche.data.ConsultSummary
 import app.medifiche.data.EntryKind
 import app.medifiche.data.Measure
+import app.medifiche.labs.LabCompare
 import app.medifiche.ui.MedificheTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -37,6 +38,14 @@ object AppInfo {
         for ((name, list) in symptoms.groupBy { it.name.trim() }.toList().sortedByDescending { it.second.size }) {
             out += Carnet.Serie("symptome_" + name.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), "_"), name, "/10", 0, "barres", null,
                 list.groupBy { day(it.time) }.mapValues { (_, l) -> l.maxOf { it.intensity!! }.toDouble() })
+        }
+        // Prises de sang : seulement celles qui figurent dans la fiche (la dernière et celle à laquelle elle est comparée)
+        val shown = if (s.showLab) listOfNotNull(s.lastLab, s.labBefore) else emptyList()
+        for (code in shown.flatMap { l -> l.values.map { it.code } }.distinct()) {
+            val h = LabCompare.history(shown, code)
+            if (h.isEmpty()) continue
+            val label = h.last().first.values.first { it.code == code }.label
+            out += Carnet.Serie("analyse_" + code.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), "_"), label, h.last().second.unit, 2, "courbe", null, h.associate { (l, v) -> l.date to v.value })
         }
         return out
     }

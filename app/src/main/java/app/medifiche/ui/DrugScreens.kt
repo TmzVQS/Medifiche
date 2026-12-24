@@ -240,6 +240,7 @@ fun DrugInfoScreen(cis: String, code: BoxCode?, padding: PaddingValues) {
             if (code.lot.isNotEmpty()) Text("Lot : ${code.lot}", color = c.text)
             if (code.serial.isNotEmpty()) Text("N° de série : ${code.serial}", color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
+        if (d.cis.isNotEmpty()) OfficialCards(d.cis, d.cip13, d.shortName, me?.id, compare = true)
         if (d.cis.isNotEmpty()) MvCard(onClick = { openUrl(context, d.noticeUrl) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
