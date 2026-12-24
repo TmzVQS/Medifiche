@@ -344,6 +344,17 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** Toute la base en mémoire, le temps de lire une ordonnance : médicaments et noms de leurs substances. */
+    fun everything(): List<Drug> {
+        if (!installed) return emptyList()
+        val db = helper.readableDatabase
+        val subs = HashMap<String, LinkedHashSet<String>>()
+        db.rawQuery("SELECT cis, substance FROM compo", null).use { c -> while (c.moveToNext()) subs.getOrPut(c.getString(0)) { LinkedHashSet() } += c.getString(1).orEmpty().trim() }
+        return db.rawQuery("SELECT cis, name, form, routes, holder, marketed FROM drugs", null).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(Drug(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getInt(5) == 1, subs[c.getString(0)]?.toList().orEmpty())) }
+        }
+    }
+
     fun withSubstances(list: List<Drug>) = list.map { it.copy(substances = substances(it.cis)) }
 
     fun byCis(cis: String): Drug? = helper.readableDatabase.rawQuery(

@@ -27,6 +27,7 @@ rendez-vous, ou vous la lui montrez sur le téléphone pendant la consultation.
 - **Informations officielles (ANSM)** : rupture ou tension d'approvisionnement, information de sécurité, conditions de prescription, médicaments du même groupe générique. Une alerte apparaît si l'un de vos traitements est concerné.
 - **Voyage** : ce qu'il faut emporter, ce qui manque, l'heure des prises sur place, une liste à cocher et la liste de vos traitements en PDF.
 - **Prévenir un proche** (désactivé au départ) : un SMS part si une prise importante n'est pas notée à temps.
+- **Lire une ordonnance** imprimée, en photo ou en PDF : chaque médicament et chaque dose sont montrés à côté de la photo, à vérifier un par un. Rien n'est ajouté sans vous. Chaque ligne est lue deux fois ; au moindre doute, la dose reste vide. L'écriture à la main n'est pas lue.
 - Widget « Prochaine prise » et photos d'ordonnances rangées avec le traitement.
 
 ### Analyses de sang

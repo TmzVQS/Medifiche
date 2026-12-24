@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Medication
@@ -62,6 +63,7 @@ import app.medifiche.data.IntakeStatus
 import app.medifiche.data.Suggestions
 import app.medifiche.data.Treatment
 import app.medifiche.reminders.Reminders
+import app.medifiche.rx.RxFill
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -113,6 +115,7 @@ fun MedsScreen(padding: PaddingValues) {
         item { PrimaryButton("Ajouter un traitement", { startAddTreatment(nav, me.id) }, icon = Icons.Default.Add) }
         item {
             TileRow {
+                tile("Lire une ordonnance", Icons.Default.DocumentScanner) { nav.push(Route.Rx(null)) }
                 tile("Scanner une boîte", Icons.Default.QrCodeScanner) {
                     nav.push(Route.Scan { code ->
                         val drug = app.bdpm.byBox(code)
@@ -313,17 +316,21 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             if (error != null) return@PrimaryButton
             val t = d.build()
             val id = app.repo.write { saveTracked(t, d.changeNote.trim()) }
+            d.rx?.let { rx -> if (rx.index !in rx.session.added) rx.session.added += rx.index; nav.toast = "${t.name} ajouté"; nav.pop(); return@PrimaryButton }
             nav.toast = if (d.id == 0L) "${t.name} ajouté" else "Enregistré"
             nav.replace(Route.TreatmentView(id))
         })
     }) {
+        d.rx?.let { RxHeader(d, it) }
         MvCard {
             Field(d.name, { d.name = it }, "Nom du médicament", error = error != null && d.name.isBlank(), trailing = {
                 IconButton({ nav.push(Route.FindDrug(PickFor.TREATMENT) { pick ->
                     nav.pop()
                     val t = treatmentFrom(pick, d.personId)
+                    if (d.rx != null) { RxFill.fill(d, t.name, t.cis, t.substances, t.form, if (pick.drug == null) "unité" else t.unit); d.cip13 = t.cip13 } else {
                     d.name = t.name; d.cis = t.cis; d.cip13 = t.cip13; d.substances = t.substances; d.form = t.form; d.unit = t.unit
                     if (t.perBox > 0) { d.perBox = t.perBox.toString(); if (d.stock.isBlank()) d.stock = t.perBox.toString() }
+                    }
                 }) }) { Icon(Icons.Default.Search, "Chercher dans la base", tint = c.accent) }
             })
             if (d.substances.isNotBlank()) Text(d.substances, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 4.dp))
@@ -343,7 +350,8 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             }
             if (units) ChipFlow { (listOf(d.unit).filter { it !in Suggestions.units && it.isNotBlank() } + Suggestions.units).forEach { u -> Chip(u, d.unit == u, { d.unit = u; units = false }) } }
             Spacer(Modifier.height(8.dp))
-            if (!d.asNeeded) {
+            if (d.rx != null && d.doses.isEmpty()) RxAskDose(d)
+            else if (!d.asNeeded) {
                 d.doses.forEachIndexed { i, dose ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                         TimeField("Prise ${i + 1}", dose.time, { d.doses[i] = dose.copy(time = it) }, Modifier.weight(1f))
@@ -390,7 +398,13 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             Text("Durée", style = MaterialTheme.typography.titleMedium, color = c.text)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DateField("Début", d.start, { it?.let { v -> d.start = v } }, Modifier.weight(1f))
+                DateField("Début", d.start, { it?.let { v ->
+                    // Durée lue sur l'ordonnance : commencer plus tard décale aussi la fin
+                    val p = d.rx?.item?.posology
+                    fun endFrom(s: LocalDate) = p?.days?.let { n -> s.plusDays(n - 1L) } ?: p?.months?.let { n -> s.plusMonths(n.toLong()).minusDays(1) }
+                    if (d.end != null && d.end == endFrom(d.start)) d.end = endFrom(v)
+                    d.start = v
+                } }, Modifier.weight(1f))
                 DateField("Fin", d.end, { d.end = it }, Modifier.weight(1f), clearable = true, placeholder = "Sans fin")
             }
             Spacer(Modifier.height(6.dp))
@@ -430,8 +444,9 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
             Text("Ce changement sera daté dans l'historique, pour comparer avant et après.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             Field(d.changeNote, { d.changeNote = it }, "Pourquoi ? (facultatif)", placeholder = "Décision du médecin, effet insuffisant…", modifier = Modifier.padding(top = 6.dp))
         }
+        d.rx?.let { RxCompare(d, it) }
     }
-    LaunchedEffect(Unit) { if (d.doses.isEmpty()) d.doses.add(Dose(LocalTime.of(8, 0))) }
+    LaunchedEffect(Unit) { if (d.doses.isEmpty() && d.rx == null) d.doses.add(Dose(LocalTime.of(8, 0))) }
 }
 
 /** − 1 + (pas d'un demi). */

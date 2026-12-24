@@ -91,6 +91,7 @@ import app.medifiche.ui.GuideScreen
 import app.medifiche.ui.GuidesScreen
 import app.medifiche.ui.LabCompareScreen
 import app.medifiche.ui.LabEditScreen
+import app.medifiche.ui.RxScreen
 import app.medifiche.ui.LabReadScreen
 import app.medifiche.ui.LabScreen
 import app.medifiche.ui.LabsScreen
@@ -338,6 +339,7 @@ private fun Root() {
                     is Route.ConsultMode -> Box(Modifier.fillMaxSize()) { ConsultModeScreen(screen) }
                     is Route.FindDrug -> Box(sub) { FindDrugScreen(screen, padding) }
                     is Route.Scan -> Box(Modifier.fillMaxSize()) { ScanScreen(screen) }
+                    is Route.Rx -> Box(sub) { RxScreen(screen, padding) }
                     is Route.DrugInfo -> Box(sub) { DrugInfoScreen(screen.cis, screen.code, padding) }
                     is Route.Labs -> Box(sub) { LabsScreen(padding) }
                     is Route.LabRead -> Box(sub) { LabReadScreen(screen, padding) }

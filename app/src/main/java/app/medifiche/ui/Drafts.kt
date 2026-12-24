@@ -33,13 +33,15 @@ fun numText(v: Double?): String = v?.let { Fmt.num(it, 2) } ?: ""
 /** Formulaire en cours : [changed] si quelque chose serait perdu en le quittant. */
 interface Draft { val changed: Boolean }
 
-class TreatmentDraft(t: Treatment) : Draft {
+class TreatmentDraft(t: Treatment, /** Vient de la lecture d'une ordonnance. */ val rx: app.medifiche.rx.RxEntry? = null) : Draft {
     /** Ce qui empêche d'enregistrer, en clair ; null si tout va bien. */
     fun problem(): String? = when {
-        name.isBlank() -> "Indiquez le nom du médicament."
+        name.isBlank() -> if (rx != null) "Choisissez ou tapez le médicament écrit sur l'ordonnance." else "Indiquez le nom du médicament."
+        rx != null && doses.isEmpty() -> "Indiquez la dose : elle n'a pas été lue avec certitude."
         !asNeeded && doses.map { it.time }.let { it.size != it.distinct().size } -> "Deux prises sont à la même heure : changez l'une d'elles ou augmentez la quantité."
         !asNeeded && dayMode == DayMode.WEEKDAYS && weekdays and 127 == 0 -> "Choisissez au moins un jour de la semaine."
         end?.isBefore(start) == true -> "La date de fin est avant la date de début."
+        rx != null && rx.compared != build() -> "Comparez avec l'ordonnance, puis cochez la case."
         else -> null
     }
 

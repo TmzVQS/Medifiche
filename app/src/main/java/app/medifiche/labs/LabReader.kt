@@ -41,7 +41,7 @@ object LabReader {
     private const val MAX_PAGES = 30
     private const val MAX_SCANNED = 8
     /** Un seul document à la fois : la lecture d'une image occupe beaucoup de mémoire. */
-    private val mutex = Mutex()
+    internal val mutex = Mutex()
 
     suspend fun read(context: Context, uri: Uri, password: String = ""): Read = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -63,7 +63,7 @@ object LabReader {
     }
 
     /** Copie le document (qui peut être dans un cloud) et calcule son empreinte. */
-    private fun copy(context: Context, uri: Uri, to: File): String {
+    internal fun copy(context: Context, uri: Uri, to: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         val input = try { context.contentResolver.openInputStream(uri) } catch (e: Exception) { null } ?: throw LabException("Impossible d'ouvrir ce fichier.")
         input.use { i ->
@@ -148,7 +148,7 @@ object LabReader {
 
     // ------------------------------------------------------------------ Images
 
-    private fun dataDir(context: Context): File {
+    internal fun dataDir(context: Context): File {
         val dir = File(context.filesDir, "ocr")
         val file = File(dir, "tessdata/fra.traineddata")
         if (!file.exists() || file.length() == 0L) {
@@ -183,7 +183,7 @@ object LabReader {
         } finally { api.recycle() }
     }
 
-    private fun clean(b: Bitmap) {
+    internal fun clean(b: Bitmap) {
         val w = b.width; val h = b.height
         val g = ByteArray(w * h)
         val row = IntArray(w)
@@ -199,7 +199,7 @@ object LabReader {
     }
 
     /** Photo redressée, à la bonne taille. */
-    private fun image(f: File): Bitmap? {
+    internal fun image(f: File): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, o)
         if (o.outWidth <= 0) return null

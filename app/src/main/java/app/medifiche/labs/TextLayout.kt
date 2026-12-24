@@ -8,7 +8,12 @@ object TextLayout {
     /** [x], [y] : coin bas gauche (y vers le bas) ; [h] : hauteur du caractère. */
     class Piece(val text: String, val x: Float, val y: Float, val w: Float, val h: Float)
 
-    fun lines(pieces: List<Piece>): List<String> {
+    fun lines(pieces: List<Piece>): List<String> = rows(pieces).map { it.text }
+
+    /** Une ligne et sa hauteur dans la page. */
+    class Row(val text: String, val top: Float, val bottom: Float, val left: Float, val right: Float)
+
+    fun rows(pieces: List<Piece>): List<Row> {
         if (pieces.isEmpty()) return emptyList()
         val rows = ArrayList<MutableList<Piece>>()
         for (p in pieces.filter { it.text.isNotEmpty() }.sortedWith(compareBy({ it.y }, { it.x }))) {
@@ -16,7 +21,7 @@ object TextLayout {
             val row = rows.asReversed().take(3).firstOrNull { r -> kotlin.math.abs(r[0].y - p.y) <= maxOf(r[0].h, p.h) * 0.45f }
             if (row != null) row += p else rows += mutableListOf(p)
         }
-        return rows.map(::join).filter { it.isNotBlank() }
+        return rows.map { r -> Row(join(r), r.minOf { it.y - it.h }, r.maxOf { it.y }, r.minOf { it.x }, r.maxOf { it.x + it.w }) }.filter { it.text.isNotBlank() }
     }
 
     private fun join(row: MutableList<Piece>): String {

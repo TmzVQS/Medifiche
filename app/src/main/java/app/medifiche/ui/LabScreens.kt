@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -78,6 +79,7 @@ import app.medifiche.labs.LabException
 import app.medifiche.labs.LabInbox
 import app.medifiche.labs.LabParser
 import app.medifiche.labs.LabReader
+import app.medifiche.rx.RxSession
 import app.medifiche.labs.LabValue
 import app.medifiche.labs.State
 import app.medifiche.labs.Units
@@ -321,6 +323,7 @@ fun LabReadScreen(r: Route.LabRead, padding: PaddingValues) {
         when {
             empty -> {
                 EmptyHint("Aucun résultat reconnu", "Ce document ne ressemble pas à une prise de sang, ou la photo n'est pas assez nette. Posez la feuille bien à plat, sans ombre, et cadrez-la en entier.", Icons.Default.Bloodtype)
+                SecondaryButton("C'est une ordonnance", { nav.replace(Route.Rx(RxSession(r.uris))) }, icon = Icons.Default.Medication)
                 PrimaryButton("Saisir à la main", { nav.replace(Route.LabEdit(LabDraft(Lab(personId = app.repo.current()?.id ?: 0L, date = nav.today)))) })
             }
             e != null -> {

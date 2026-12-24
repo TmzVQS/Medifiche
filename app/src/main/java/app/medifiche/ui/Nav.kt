@@ -65,6 +65,8 @@ sealed interface Route {
     class FindDrug(val purpose: PickFor, val onPick: ((DrugPick) -> Unit)?) : Route { override val title = "Trouver un médicament" }
     class Scan(val onCode: (BoxCode) -> Unit) : Route { override val title = "Scanner une boîte" }
     data class DrugInfo(val cis: String, val code: BoxCode? = null) : Route { override val title = "Médicament" }
+    /** Lecture d'une ordonnance en photo ou en PDF ; sans document, l'écran de départ. */
+    class Rx(val session: app.medifiche.rx.RxSession?) : Route { override val title = "Lire une ordonnance" }
     data object Vaccines : Route { override val title = "Vaccins" }
     data object Emergency : Route { override val title = "Fiche d'urgence" }
     data object Labs : Route { override val title = "Analyses de sang" }
@@ -86,6 +88,7 @@ sealed interface Route {
 /** Formulaire affiché par cet écran. */
 val Route.form: Draft? get() = when (this) {
     is Route.TreatmentEdit -> draft
+    is Route.Rx -> session
     is Route.EntryEdit -> draft
     is Route.PersonEdit -> draft
     is Route.VaccineEdit -> draft
