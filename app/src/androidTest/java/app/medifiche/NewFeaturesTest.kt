@@ -1,5 +1,18 @@
 package app.medifiche
 
+import org.junit.Assume.assumeTrue
+import app.medifiche.data.Measure
+import app.medifiche.reminders.NextDoseWidget
+import androidx.health.connect.client.units.Pressure
+import androidx.health.connect.client.units.Mass
+import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.BloodPressureRecord
+import androidx.health.connect.client.HealthConnectClient
+import android.content.ComponentName
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetHost
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
@@ -235,5 +248,66 @@ class NewFeaturesTest {
             val v = android.widget.RemoteViews(ctx.packageName, R.layout.widget_next).apply { setTextViewText(R.id.main, "Essai") }.apply(ctx, android.widget.FrameLayout(ctx))
             assertEquals("Essai", v.findViewById<android.widget.TextView>(R.id.main).text.toString())
         }
+    }
+
+    // ---- Health Connect réel : des mesures inventées, écrites puis relues par l'import de l'appli
+    @Test fun g1_healthConnect() {
+        assumeTrue(app.health.available)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val write = listOf("WRITE_BLOOD_PRESSURE", "WRITE_WEIGHT", "WRITE_SLEEP").map { "android.permission.health.$it" }
+        (app.health.permissions + write).forEach { ui.grantRuntimePermission(ctx.packageName, it) }
+        val client = HealthConnectClient.getOrCreate(ctx)
+        val zone = java.time.ZoneOffset.UTC
+        val t = java.time.Instant.now().minusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+        val me = app.repo.persons().first().id
+        val before = app.db.entries(me).map { it.id }.toSet()
+        val keep = listOf(app.prefs.healthPerson, app.prefs.healthLast, app.prefs.healthSeen)
+        try {
+            runBlocking {
+                val ids = client.insertRecords(listOf(
+                    BloodPressureRecord(time = t, zoneOffset = zone, metadata = Metadata.manualEntry(), systolic = Pressure.millimetersOfMercury(127.0), diastolic = Pressure.millimetersOfMercury(81.0)),
+                    WeightRecord(time = t, zoneOffset = zone, metadata = Metadata.manualEntry(), weight = Mass.kilograms(62.4)),
+                    SleepSessionRecord(startTime = t.minusSeconds(8 * 3600), startZoneOffset = zone, endTime = t.minusSeconds(1800), endZoneOffset = zone, metadata = Metadata.manualEntry()),
+                )).recordIdsList
+                assertEquals(3, ids.size)
+                app.prefs.healthPerson = me; app.prefs.healthLast = 0; app.prefs.healthSeen = emptySet()
+                val n = app.health.run()
+                val added = app.db.entries(me).filter { it.id !in before }
+                println("Health Connect : $n lignes, " + added.joinToString { "${it.name} ${it.value}/${it.value2}" })
+                assertEquals(127.0, added.first { it.name == Measure.BP.key }.value!!, 0.01); assertEquals(81.0, added.first { it.name == Measure.BP.key }.value2!!, 0.01)
+                assertEquals(62.4, added.first { it.name == Measure.WEIGHT.key }.value!!, 0.01)
+                assertEquals(7.5, added.first { it.name == Measure.SLEEP.key }.value!!, 0.01)
+                assertEquals("jamais en double", 0, app.health.run())
+                // Ligne effacée du journal : elle ne revient pas
+                app.db.deleteEntry(added.first { it.name == Measure.WEIGHT.key }.id)
+                assertEquals(0, app.health.run())
+                client.deleteRecords(BloodPressureRecord::class, listOf(ids[0]), emptyList()); client.deleteRecords(WeightRecord::class, listOf(ids[1]), emptyList()); client.deleteRecords(SleepSessionRecord::class, listOf(ids[2]), emptyList())
+            }
+        } finally {
+            app.db.entries(me).filter { it.id !in before }.forEach { app.db.deleteEntry(it.id) }
+            app.prefs.healthPerson = keep[0] as Long; app.prefs.healthLast = keep[1] as Long
+            @Suppress("UNCHECKED_CAST") run { app.prefs.healthSeen = keep[2] as Set<String> }
+        }
+    }
+
+    // ---- Widget réellement posé dans un hôte, comme l'écran d'accueil
+    @Test fun f2_widgetPosted() {
+        val i = InstrumentationRegistry.getInstrumentation()
+        i.uiAutomation.executeShellCommand("appwidget grantbind --package ${ctx.packageName} --user 0").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        val m = AppWidgetManager.getInstance(ctx)
+        val host = AppWidgetHost(ctx, 77)
+        val id = host.allocateAppWidgetId()
+        try {
+            assertTrue(m.bindAppWidgetIdIfAllowed(id, ComponentName(ctx, NextDoseWidget::class.java)))
+            NextDoseWidget.refresh(ctx)
+            Thread.sleep(1500)
+            i.runOnMainSync {
+                host.startListening()
+                val v = host.createView(ctx, id, m.getAppWidgetInfo(id))
+                val main = v.findViewById<android.widget.TextView>(R.id.main).text.toString()
+                println("Widget : ${v.findViewById<android.widget.TextView>(R.id.head).text} / $main / ${v.findViewById<android.widget.TextView>(R.id.sub).text}")
+                assertTrue(main.isNotBlank())
+            }
+        } finally { host.deleteAppWidgetId(id); host.deleteHost() }
     }
 }

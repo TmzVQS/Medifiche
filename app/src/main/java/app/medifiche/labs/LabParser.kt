@@ -22,15 +22,18 @@ object LabParser {
     private val range = Regex("""($NUM)\s*(?:${Units.PATTERN})?\s*(?:à|a|-|–|—|et)\s*($NUM)""")
     private val oneSided = Regex("""($LT|$GT)\s*($NUM)""")
     private val number = Regex("""($LT|$GT)?\s*($NUM)""")
-    private val dates = Regex("""(?<!\d)(\d{1,2})\s?[/.-]\s?(\d{1,2})\s?[/.-]\s?(\d{4}|\d{2})(?![\d.,])""")
+    /** Le même séparateur deux fois : « 4.00 - 11.00 » n'est pas le 4 novembre. */
+    private val dates = Regex("""(?<![\d.,])(\d{1,2})\s?([/.-])\s?(\d{1,2})\s?\2\s?(\d{4}|\d{2})(?![\d.,])""")
     private val longDates = Regex("""(?<!\d)(\d{1,2})(?:er)?\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)\s+(\d{4})""", RegexOption.IGNORE_CASE)
+    /** Tirets typographiques et signe moins : « 4,00−11,00 ». */
+    private val dashes = Regex("[\u2010-\u2015\u2212]")
     private val months = listOf("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre")
 
     fun num(s: String): Double? = s.filter { it.isDigit() || it == ',' || it == '.' }.replace(',', '.').toDoubleOrNull()
 
     /** [image] : texte reconnu sur une photo ou un scan, où quelques lettres sont fausses. */
     fun parse(text: String, today: LocalDate = LocalDate.now(), image: Boolean = false): Result {
-        val lines = text.lines().map { it.trim(' ', '\u00A0', '\r') }.filter { it.isNotBlank() }
+        val lines = text.replace(dashes, "-").lines().map { it.trim(' ', '\u00A0', '\r') }.filter { it.isNotBlank() }
         val birth = birthDate(lines)
         return Result(sampleDate(lines, birth, today), labName(lines), values(lines, image), birth, text)
     }
@@ -157,7 +160,7 @@ object LabParser {
 
     /** Valeurs de référence : les premières bornes écrites après le résultat, et avant un autre résultat avec unité. */
     private fun bounds(line: String, r: Num, nums: List<Num>, ranges: List<IntRange>): Pair<Double?, Double?> {
-        val next = nums.firstOrNull { it.at.first > r.at.last && it.unit.isNotEmpty() && it.op.isEmpty() }?.at?.first ?: line.length
+        val next = nums.firstOrNull { it.at.first >= maxOf(r.unitEnd, r.at.last + 1) && it.unit.isNotEmpty() && it.op.isEmpty() }?.at?.first ?: line.length
         ranges.firstOrNull { it.first >= r.at.last && it.first < next }?.let { at ->
             val m = range.matchAt(line, at.first)
             val lo = m?.let { num(it.groupValues[1]) }; val hi = m?.let { num(it.groupValues[2]) }
@@ -188,7 +191,7 @@ object LabParser {
 
     private fun datesIn(s: String): List<Pair<Int, LocalDate>> {
         val a = dates.findAll(s).mapNotNull { m ->
-            val (d, mo, y) = m.destructured
+            val (d, _, mo, y) = m.destructured
             val year = y.toInt().let { if (it < 100) 2000 + it else it }
             runCatching { m.range.first to LocalDate.of(year, mo.toInt(), d.toInt()) }.getOrNull()
         }
