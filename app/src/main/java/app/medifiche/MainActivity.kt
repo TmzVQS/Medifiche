@@ -1,5 +1,28 @@
 package app.medifiche
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.sp
+import app.medifiche.ui.FloatingTabs
+import app.medifiche.ui.IconButton
+import app.medifiche.ui.Messages
+import app.medifiche.ui.SideTabs
+import app.medifiche.ui.SoftCurve
+import app.medifiche.ui.TabBarHeight
+import app.medifiche.ui.TopAppBar
+import app.medifiche.ui.glassSource
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.KeyguardManager
 import kotlinx.coroutines.delay
@@ -14,7 +37,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.activity.viewModels
 import android.os.SystemClock
-import app.medifiche.ui.FitLabel
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -43,25 +65,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MedicalServices
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +80,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.medifiche.ui.ConsultModeScreen
 import app.medifiche.ui.DoctorScreen
@@ -236,7 +243,6 @@ private fun LockScreen(onUnlock: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Root() {
     val nav = LocalNav.current
@@ -255,6 +261,10 @@ private fun Root() {
         lastBack = t
         if (nav.stack.lastOrNull()?.form?.changed == true) confirmLeave = true else nav.pop()
     }
+    // Colonne de gauche (grand écran) : elle quitte tous les écrans ouverts, on prévient s'il y a une saisie
+    var tabAsked by remember { mutableStateOf<Tab?>(null) }
+    fun openTab(t: Tab) { if (nav.stack.any { it.form?.changed == true }) tabAsked = t else nav.home(t) }
+    tabAsked?.let { t -> Confirm("Quitter sans enregistrer ?", "Ce que vous venez de saisir sera perdu.", "Quitter") { ok -> tabAsked = null; if (ok) nav.home(t) } }
     if (confirmLeave) Confirm("Quitter sans enregistrer ?", "Ce que vous venez de saisir sera perdu.", "Quitter") { ok -> confirmLeave = false; if (ok) nav.pop() }
     // L'heure avance tant que l'appli est visible : prises en retard, changement de jour
     val lifecycle = LocalLifecycleOwner.current
@@ -270,92 +280,80 @@ private fun Root() {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(nav.toast) { nav.toast?.let { snack.showSnackbar(it); nav.toast = null } }
 
-    Scaffold(
-        containerColor = c.background,
-        snackbarHost = { SnackbarHost(snack) },
-        topBar = {
-            if (top != null && top !is Route.ConsultMode && top !is Route.Scan) {
-                TopAppBar(
-                    title = { Text(top.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
-                    navigationIcon = { IconButton(onClick = { leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = c.background, titleContentColor = c.text, navigationIconContentColor = c.text),
-                )
-            }
-        },
-        bottomBar = {
-            if (top == null) {
-                NavigationBar(containerColor = c.card) {
-                    Tab.entries.forEach { t ->
-                        NavigationBarItem(
-                            selected = nav.tab == t,
-                            onClick = { nav.tab = t },
-                            icon = {
-                                Icon(when (t) {
-                                    Tab.HOME -> Icons.Default.Today
-                                    Tab.MEDS -> Icons.Default.Medication
-                                    Tab.JOURNAL -> Icons.AutoMirrored.Filled.EventNote
-                                    Tab.DOCTOR -> Icons.Default.MedicalServices
-                                    Tab.RECORD -> Icons.Default.Folder
-                                }, null)
-                            },
-                            label = { FitLabel(t.label, MaterialTheme.typography.labelMedium, androidx.compose.material3.LocalContentColor.current) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = c.accent, selectedTextColor = c.accent, indicatorColor = c.accent.copy(alpha = 0.14f),
-                                unselectedIconColor = c.textSecondary, unselectedTextColor = c.textSecondary,
-                            ),
-                        )
-                    }
+    val screen: Any = top ?: nav.tab
+    // Sens du glissement : vers la gauche quand on ouvre, vers la droite quand on revient, fondu entre onglets
+    val depth = remember { intArrayOf(nav.stack.size) }
+    val way = remember(screen) { (nav.stack.size - depth[0]).also { depth[0] = nav.stack.size } }
+    val full = top is Route.ConsultMode || top is Route.Scan
+    val wide = LocalConfiguration.current.screenWidthDp >= 840
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val tabPad = PaddingValues(bottom = navBar + if (wide) 0.dp else TabBarHeight + 8.dp)
+    val pad = PaddingValues(bottom = navBar)
+    val behind = rememberGraphicsLayer()
+
+    Row(Modifier.fillMaxSize().background(c.background)) {
+        if (wide && !full) SideTabs(nav.tab, ::openTab)
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            AnimatedContent(screen, Modifier.fillMaxSize().glassSource(behind), transitionSpec = {
+                when {
+                    way > 0 -> slideInHorizontally(tween(340, easing = SoftCurve)) { it } togetherWith slideOutHorizontally(tween(340, easing = SoftCurve)) { -it / 4 }
+                    way < 0 -> (slideInHorizontally(tween(340, easing = SoftCurve)) { -it / 4 } togetherWith slideOutHorizontally(tween(340, easing = SoftCurve)) { it }).apply { targetContentZIndex = -1f }
+                    else -> fadeIn(tween(180)) togetherWith fadeOut(tween(180))
                 }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().background(c.background)) {
-            AnimatedContent(top ?: nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+            }, label = "screen") { screen ->
                 val key = if (screen is Tab) screen.name else "${screen::class.java.name}@${System.identityHashCode(screen)}"
                 DisposableEffect(key) { onDispose { if (screen is Route && screen !in nav.stack) places.removeState(key) } }
                 places.SaveableStateProvider(key) {
-                val sub = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
-                val tab = Modifier.fillMaxSize().statusBarsPadding()
+                Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.TopCenter) {
+                val tab = Modifier.statusBarsPadding().widthIn(max = 760.dp).fillMaxSize()
+                /** Écran ouvert par-dessus un onglet : barre avec retour, puis le contenu. */
+                @Composable
+                fun Opened(content: @Composable () -> Unit) = Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    TopAppBar(title = { Text((screen as Route).title, lineHeight = 22.sp) },
+                        navigationIcon = { IconButton(onClick = { leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = c.text) } })
+                    Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) { content() }
+                }
                 when (screen) {
-                    Tab.HOME -> Box(tab) { HomeScreen(padding) }
-                    Tab.MEDS -> Box(tab) { MedsScreen(padding) }
-                    Tab.JOURNAL -> Box(tab) { JournalScreen(padding) }
-                    Tab.DOCTOR -> Box(tab) { DoctorScreen(padding) }
-                    Tab.RECORD -> Box(tab) { RecordScreen(padding) }
-                    is Route.Settings -> Box(sub) { SettingsScreen(padding) }
-                    is Route.Sub -> Box(sub) { SubScreen(screen.page, padding) }
-                    is Route.TreatmentView -> Box(sub) { TreatmentScreen(screen.id, padding) }
-                    is Route.TreatmentEdit -> Box(sub) { TreatmentEditScreen(screen.draft, padding) }
-                    is Route.EntryEdit -> Box(sub) { EntryEditScreen(screen.draft, padding) }
-                    is Route.SymptomView -> Box(sub) { SymptomScreen(screen.personId, screen.name, padding) }
-                    is Route.PersonEdit -> Box(sub) { PersonEditScreen(screen.draft, padding) }
-                    is Route.VaccineEdit -> Box(sub) { VaccineEditScreen(screen.draft, padding) }
-                    is Route.Vaccines -> Box(sub) { VaccinesScreen(padding) }
-                    is Route.Pharmacy -> Box(sub) { PharmacyScreen(padding) }
-                    is Route.PharmacyEdit -> Box(sub) { PharmacyEditScreen(screen.draft, padding) }
-                    is Route.VisitEdit -> Box(sub) { VisitEditScreen(screen.draft, padding) }
-                    is Route.VisitView -> Box(sub) { VisitScreen(screen.id, padding) }
-                    is Route.QuickSheet -> Box(sub) { QuickSheetScreen(screen.personId, screen.days, padding) }
+                    Tab.HOME -> Box(tab) { HomeScreen(tabPad) }
+                    Tab.MEDS -> Box(tab) { MedsScreen(tabPad) }
+                    Tab.JOURNAL -> Box(tab) { JournalScreen(tabPad) }
+                    Tab.DOCTOR -> Box(tab) { DoctorScreen(tabPad) }
+                    Tab.RECORD -> Box(tab) { RecordScreen(tabPad) }
+                    is Route.Settings -> Opened { SettingsScreen(pad) }
+                    is Route.Sub -> Opened { SubScreen(screen.page, pad) }
+                    is Route.TreatmentView -> Opened { TreatmentScreen(screen.id, pad) }
+                    is Route.TreatmentEdit -> Opened { TreatmentEditScreen(screen.draft, pad) }
+                    is Route.EntryEdit -> Opened { EntryEditScreen(screen.draft, pad) }
+                    is Route.SymptomView -> Opened { SymptomScreen(screen.personId, screen.name, pad) }
+                    is Route.PersonEdit -> Opened { PersonEditScreen(screen.draft, pad) }
+                    is Route.VaccineEdit -> Opened { VaccineEditScreen(screen.draft, pad) }
+                    is Route.Vaccines -> Opened { VaccinesScreen(pad) }
+                    is Route.Pharmacy -> Opened { PharmacyScreen(pad) }
+                    is Route.PharmacyEdit -> Opened { PharmacyEditScreen(screen.draft, pad) }
+                    is Route.VisitEdit -> Opened { VisitEditScreen(screen.draft, pad) }
+                    is Route.VisitView -> Opened { VisitScreen(screen.id, pad) }
+                    is Route.QuickSheet -> Opened { QuickSheetScreen(screen.personId, screen.days, pad) }
                     is Route.ConsultMode -> Box(Modifier.fillMaxSize()) { ConsultModeScreen(screen) }
-                    is Route.FindDrug -> Box(sub) { FindDrugScreen(screen, padding) }
+                    is Route.FindDrug -> Opened { FindDrugScreen(screen, pad) }
                     is Route.Scan -> Box(Modifier.fillMaxSize()) { ScanScreen(screen) }
-                    is Route.Rx -> Box(sub) { RxScreen(screen, padding) }
-                    is Route.DrugInfo -> Box(sub) { DrugInfoScreen(screen.cis, screen.code, padding) }
-                    is Route.Labs -> Box(sub) { LabsScreen(padding) }
-                    is Route.LabRead -> Box(sub) { LabReadScreen(screen, padding) }
-                    is Route.LabEdit -> Box(sub) { LabEditScreen(screen.draft, padding) }
-                    is Route.LabView -> Box(sub) { LabScreen(screen.id, padding) }
-                    is Route.LabCompared -> Box(sub) { LabCompareScreen(screen, padding) }
-                    is Route.AnalyteView -> Box(sub) { AnalyteScreen(screen, padding) }
-                    is Route.Guides -> Box(sub) { GuidesScreen(padding) }
-                    is Route.GuideView -> Box(sub) { GuideScreen(screen.guide, padding) }
-                    is Route.GuideEntry -> Box(sub) { GuideEntryScreen(screen.draft, padding) }
-                    is Route.PreventionView -> Box(sub) { PreventionScreen(padding) }
-                    is Route.Travel -> Box(sub) { TravelScreen(padding) }
-                    is Route.Documents -> Box(sub) { DocumentsScreen(padding) }
-                    is Route.DocumentView -> Box(sub) { DocumentScreen(screen.id, padding) }
-                    is Route.Emergency -> Box(sub) { EmergencyScreen(padding) }
+                    is Route.Rx -> Opened { RxScreen(screen, pad) }
+                    is Route.DrugInfo -> Opened { DrugInfoScreen(screen.cis, screen.code, pad) }
+                    is Route.Labs -> Opened { LabsScreen(pad) }
+                    is Route.LabRead -> Opened { LabReadScreen(screen, pad) }
+                    is Route.LabEdit -> Opened { LabEditScreen(screen.draft, pad) }
+                    is Route.LabView -> Opened { LabScreen(screen.id, pad) }
+                    is Route.LabCompared -> Opened { LabCompareScreen(screen, pad) }
+                    is Route.AnalyteView -> Opened { AnalyteScreen(screen, pad) }
+                    is Route.Guides -> Opened { GuidesScreen(pad) }
+                    is Route.GuideView -> Opened { GuideScreen(screen.guide, pad) }
+                    is Route.GuideEntry -> Opened { GuideEntryScreen(screen.draft, pad) }
+                    is Route.PreventionView -> Opened { PreventionScreen(pad) }
+                    is Route.Travel -> Opened { TravelScreen(pad) }
+                    is Route.Documents -> Opened { DocumentsScreen(pad) }
+                    is Route.DocumentView -> Opened { DocumentScreen(screen.id, pad) }
+                    is Route.Emergency -> Opened { EmergencyScreen(pad) }
                     else -> Unit
+                }
                 }
                 }
                 // Écran en train de disparaître : un second appui ne doit plus rien y déclencher (double enregistrement)
@@ -363,6 +361,11 @@ private fun Root() {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                 })
             }
+            androidx.compose.animation.AnimatedVisibility(top == null && !wide, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+                FloatingTabs(nav.tab, behind, Modifier.padding(bottom = navBar + 4.dp)) { nav.tab = it }
+            }
+            // Au-dessus de la barre flottante ou du bouton d'enregistrement
+            Messages(snack, Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = navBar + 80.dp))
         }
     }
 }

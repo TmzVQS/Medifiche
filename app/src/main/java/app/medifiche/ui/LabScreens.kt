@@ -44,12 +44,10 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -150,7 +148,7 @@ fun LabsScreen(padding: PaddingValues) {
     val days = remember(labs) { LabCompare.byDay(labs) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         if (days.isNotEmpty()) item { LabOverview(days) }
         item { SectionTitle("Ajouter une prise de sang") }
@@ -165,7 +163,7 @@ fun LabsScreen(padding: PaddingValues) {
         item {
             MvCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, null, tint = c.accent)
+                    IconBadge(Icons.Default.FolderOpen, Tints.blue)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (folder.isEmpty()) "Un dossier d'analyses" else "Dossier « $folder »", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -208,7 +206,7 @@ fun LabsScreen(padding: PaddingValues) {
         if (days.isNotEmpty()) {
             item { SectionTitle("Mes prises de sang", trailing = { Text("${days.size}", color = c.textSecondary, style = MaterialTheme.typography.labelMedium) }) }
             item {
-                MvCard {
+                MvList {
                     labs.forEach { l ->
                         val out = l.values.count { it.state == State.HIGH || it.state == State.LOW }
                         RowItem(Fmt.date(l.date), listOf(l.lab, "${l.values.size} résultat${if (l.values.size > 1) "s" else ""}", if (out > 0) "$out hors des valeurs" else "").filter { it.isNotBlank() }.joinToString(" · "),
@@ -280,7 +278,7 @@ private fun CompareCounts(r: LabCompare.Result) {
     val c = Palette.colors
     Row(Modifier.fillMaxWidth().padding(top = 6.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(Triple(r.better.size, "en mieux", c.good), Triple(r.worse.size, "à surveiller", c.warn), Triple(r.stable.size, "sans vrai changement", c.textSecondary)).forEach { (n, l, col) ->
-            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(col.copy(alpha = 0.12f)).padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(col.copy(alpha = 0.12f)).padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$n", style = MaterialTheme.typography.headlineSmall, color = c.text)
                 FitLabel(l, MaterialTheme.typography.labelSmall, c.textSecondary, androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -412,7 +410,7 @@ fun LabEditScreen(d: LabDraft, padding: PaddingValues) {
             val idx = d.values.indices.filter { (d.values[it].analyte?.family ?: Family.OTHER) == fam }
             if (idx.isNotEmpty()) {
                 item(key = fam.name) { SectionTitle(fam.label) }
-                item(key = "l-" + fam.name) { MvCard { idx.forEach { i -> d.values.getOrNull(i)?.let { v -> ValueRow(v, check = true) { editing = i } } } } }
+                item(key = "l-" + fam.name) { MvList(inset = 38.dp) { idx.forEach { i -> d.values.getOrNull(i)?.let { v -> ValueRow(v, check = true) { editing = i } } } } }
             }
         }
         item {
@@ -443,8 +441,8 @@ fun LabEditScreen(d: LabDraft, padding: PaddingValues) {
 fun ValueRow(v: LabValue, check: Boolean = false, onClick: (() -> Unit)? = null) {
     val c = Palette.colors
     val warn = check && v.doubtful
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (warn) c.bad else stateColor(v.state)))
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 54.dp).rowPad(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (warn) c.bad else mark(stateColor(v.state))))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(v.label, style = MaterialTheme.typography.bodyLarge, color = c.text)
@@ -467,7 +465,7 @@ private fun AnalytePicker(have: Set<String>, onClose: () -> Unit, onPick: (LabVa
         Column {
             Field(q, { q = it }, "Chercher", placeholder = "Cholestérol, TSH…")
             LazyColumn(Modifier.heightIn(max = 340.dp).padding(top = 8.dp)) {
-                items(list, key = { it.code }) { a -> Text(a.label, color = c.text, modifier = Modifier.fillMaxWidth().clickable { onPick(LabValue(code = a.code, name = a.label, value = 0.0, unit = a.unit)) }.padding(vertical = 12.dp)) }
+                items(list, key = { it.code }) { a -> Text(a.label, color = c.text, modifier = Modifier.fillMaxWidth().clickable { onPick(LabValue(code = a.code, name = a.label, value = 0.0, unit = a.unit)) }.padding(vertical = 13.dp)); HorizontalDivider() }
                 if (q.trim().length >= 2) item { Text("Ajouter « ${q.trim()} »", color = c.accent, modifier = Modifier.fillMaxWidth().clickable { onPick(LabValue(code = "x:$norm", name = q.trim(), value = 0.0)) }.padding(vertical = 12.dp)) }
             }
         }
@@ -489,14 +487,14 @@ private fun ValueDialog(v: LabValue, new: Boolean, onClose: () -> Unit, onDelete
     AlertDialog(onDismissRequest = onClose, title = { Text(v.label) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(value, { value = it }, "Résultat", number = true, suffix = unit)
-            ChipFlow { listOf("" to "Exact", "<" to "Inférieur à", ">" to "Supérieur à").forEach { (k, l) -> Chip(l, op == k, { op = k }) } }
+            Segmented(listOf("" to "Exact", "<" to "Inférieur à", ">" to "Supérieur à"), op) { op = it }
             if (a != null) { if (a.units.size > 1) { Text("Unité", style = MaterialTheme.typography.labelLarge, color = c.textSecondary); ChipFlow { a.units.keys.forEach { u -> Chip(u, unit == u, { unit = u }) } } } }
             else Field(unit, { unit = it }, "Unité")
             Text("Valeurs de référence imprimées", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(low, { low = it }, "De", Modifier.weight(1f), number = true); Field(high, { high = it }, "À", Modifier.weight(1f), number = true)
             }
-            if (onDelete != null) TextButton(onDelete) { Icon(Icons.Default.Delete, null, tint = c.bad); Spacer(Modifier.width(6.dp)); Text("Enlever ce résultat", color = c.bad) }
+            if (onDelete != null) TextButton(onDelete, danger = true) { Icon(Icons.Default.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Enlever ce résultat") }
         }
     }, confirmButton = { TextButton({ onSave(v.copy(value = n!!, op = op, unit = if (a != null) unit else Units.norm(unit), low = parseNum(low), high = parseNum(high), check = false)) }, enabled = n != null) { Text("OK") } },
         dismissButton = { TextButton(onClose) { Text("Annuler") } })
@@ -514,7 +512,7 @@ fun LabScreen(id: Long, padding: PaddingValues) {
     val data by load(id) { val l = db.labs().firstOrNull { it.id == id } ?: return@load null; l to LabCompare.byDay(db.labs(l.personId)) }
     val (l, days) = data ?: return
     val before = LabCompare.yearBefore(days, days.firstOrNull { it.date == l.date } ?: l) ?: days.firstOrNull { it.date.isBefore(l.date) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             MvCard {
                 Text(Fmt.date(l.date), style = MaterialTheme.typography.titleLarge, color = c.text)
@@ -525,19 +523,19 @@ fun LabScreen(id: Long, padding: PaddingValues) {
                 if (l.source.isNotBlank()) TextButton({
                     val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(l.source), context.contentResolver.getType(Uri.parse(l.source)) ?: "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     runCatching { context.startActivity(i) }.onFailure { nav.toast = "Le document n'est plus dans le dossier" }
-                }) { Icon(Icons.Default.PictureAsPdf, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text("Ouvrir le document", color = c.accent) }
+                }) { Icon(Icons.Default.PictureAsPdf, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir le document") }
             }
         }
         val out = l.values.filter { it.state == State.HIGH || it.state == State.LOW }
         if (out.isNotEmpty()) {
             item { SectionTitle("Hors des valeurs du laboratoire") }
-            item { MvCard { out.forEach { v -> ValueRow(v) { nav.push(Route.AnalyteView(l.personId, v.code, v.label)) } } } }
+            item { MvList(inset = 38.dp) { out.forEach { v -> ValueRow(v) { nav.push(Route.AnalyteView(l.personId, v.code, v.label)) } } } }
         }
         Family.entries.forEach { fam ->
             val list = l.values.filter { it !in out && (it.analyte?.family ?: Family.OTHER) == fam }
             if (list.isNotEmpty()) {
                 item { SectionTitle(fam.label) }
-                item { MvCard { list.forEach { v -> ValueRow(v) { nav.push(Route.AnalyteView(l.personId, v.code, v.label)) } } } }
+                item { MvList(inset = 38.dp) { list.forEach { v -> ValueRow(v) { nav.push(Route.AnalyteView(l.personId, v.code, v.label)) } } } }
             }
         }
         item { Text("Touchez un résultat pour savoir à quoi il sert et voir son évolution. $LAB_NOTE", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(4.dp)) }
@@ -561,7 +559,7 @@ fun LabCompareScreen(r: Route.LabCompared, padding: PaddingValues) {
     val (me, days) = data ?: return
     // Toujours de la plus ancienne à la plus récente, dans quelque ordre qu'on les choisisse
     val old = days.firstOrNull { it.date == minOf(a, b) }; val new = days.firstOrNull { it.date == maxOf(a, b) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             MvCard {
                 Text("Avant", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
@@ -583,7 +581,7 @@ fun LabCompareScreen(r: Route.LabCompared, padding: PaddingValues) {
         fun section(title: String, rows: List<LabCompare.Row>) {
             if (rows.isEmpty()) return
             item { SectionTitle(title) }
-            item { MvCard { rows.forEach { CompareRow(it) { nav.push(Route.AnalyteView(me.id, it.code, it.label)) } } } }
+            item { MvList(inset = 16.dp) { rows.forEach { CompareRow(it) { nav.push(Route.AnalyteView(me.id, it.code, it.label)) } } } }
         }
         section("À surveiller", res.worse)
         section("En mieux", res.better)
@@ -618,7 +616,7 @@ fun headline(r: LabCompare.Result): String {
 private fun CompareRow(r: LabCompare.Row, onClick: () -> Unit) {
     val c = Palette.colors
     val col = when { r.verdict.better -> c.good; r.verdict.worse -> c.warn; else -> c.textSecondary }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).rowPad()) {
         Text(r.label, style = MaterialTheme.typography.bodyLarge, color = c.text, fontWeight = FontWeight.Medium)
         val dec = r.after.analyte?.decimals ?: 2
         // Dans la même unité ; celle du laboratoire si elle n'a pas changé
@@ -669,7 +667,7 @@ fun AnalyteScreen(r: Route.AnalyteView, padding: PaddingValues) {
             hist.reversed().forEach { (l, _) ->
                 val v = l.values.first { it.code == r.code }
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(stateColor(v.state))); Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(mark(stateColor(v.state)))); Spacer(Modifier.width(10.dp))
                     Text(Fmt.date(l.date), color = c.text, modifier = Modifier.weight(1f)); Text(v.text(), color = c.text, fontWeight = FontWeight.Medium)
                 }
             }

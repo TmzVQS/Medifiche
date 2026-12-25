@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,10 +42,8 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,8 +85,7 @@ fun RecordScreen(padding: PaddingValues) {
     }
     val (persons, me, vaccines) = data ?: return
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    TitledList("Dossier", padding) {
         item { ScreenTitle("Dossier", "Vos informations de santé et celles de vos proches") }
         item {
             ChipFlow {
@@ -112,18 +110,18 @@ fun RecordScreen(padding: PaddingValues) {
             }
         }
         item {
-            TileRow {
-                tile("Analyses de sang", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
+            TileRow(wide = true) {
+                tile("Analyses de sang", Icons.Default.Bloodtype, tint = Tints.pink) { nav.push(Route.Labs) }
                 tile("Prévention", Icons.Default.EventAvailable) { nav.push(Route.PreventionView) }
-                tile("Ordonnances", Icons.Default.Description) { nav.push(Route.Documents) }
+                tile("Ordonnances", Icons.Default.Description, tint = Tints.blue) { nav.push(Route.Documents) }
                 tile("Fiche d'urgence", Icons.Default.WarningAmber, tint = c.bad) { nav.push(Route.Emergency) }
-                tile("Dossier en PDF", Icons.Default.PictureAsPdf) {
+                tile("Dossier en PDF", Icons.Default.PictureAsPdf, tint = Tints.teal) {
                     scope.launch {
                         val f = withContext(Dispatchers.IO) { runCatching { app.pdf.record(me, app.db.treatments(me.id), app.db.vaccines(me.id), app.db.labs(me.id)) } }
                         f.onSuccess { openPdf(context, it) }.onFailure { nav.toast = "PDF impossible : ${it.message}" }
                     }
                 }
-                tile("Armoire à pharmacie", Icons.Default.Inventory2) { nav.push(Route.Pharmacy) }
+                tile("Armoire à pharmacie", Icons.Default.Inventory2, tint = Tints.violet) { nav.push(Route.Pharmacy) }
             }
         }
         item {
@@ -148,23 +146,23 @@ fun RecordScreen(padding: PaddingValues) {
                     LinkButton("Ajouter mon médecin") { nav.push(Route.PersonEdit(PersonDraft(me))) }
                 } else {
                     Text(me.doctorName, color = c.text)
-                    Row {
-                        if (me.doctorPhone.isNotBlank()) TextButton({ dial(context, me.doctorPhone) }) { Icon(Icons.Default.Call, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text(me.doctorPhone, color = c.accent) }
-                        if (me.doctorEmail.isNotBlank()) IconButton({ share(context, null, "text/plain", "", null, me.doctorEmail) }) { Icon(Icons.Default.Email, "E-mail", tint = c.accent) }
+                    ChipFlow {
+                        if (me.doctorPhone.isNotBlank()) LinkButton(me.doctorPhone, Icons.Default.Call) { dial(context, me.doctorPhone) }
+                        if (me.doctorEmail.isNotBlank()) LinkButton("E-mail", Icons.Default.Email) { share(context, null, "text/plain", "", null, me.doctorEmail) }
                     }
                 }
             }
         }
         item { SectionTitle("Vaccins") }
         item {
-            MvCard {
+            MvList {
                 val latest = vaccines.sortedByDescending { it.date }.distinctBy { it.name.lowercase() }
-                if (latest.isEmpty()) Text("Aucun vaccin noté. Recopiez le carnet de santé ou de vaccination une fois : il sera toujours sur vous.", color = c.textSecondary)
+                if (latest.isEmpty()) Text("Aucun vaccin noté. Recopiez le carnet de santé ou de vaccination une fois : il sera toujours sur vous.", color = c.textSecondary, modifier = Modifier.rowPad(14.dp))
                 latest.take(5).forEach { v -> VaccineRow(v) }
-                Row {
+                Box(Modifier.rowPad(8.dp)) { ChipFlow {
                     LinkButton("Ajouter un vaccin", Icons.Default.Add) { nav.push(Route.VaccineEdit(VaccineDraft(Vaccine(personId = me.id, name = "", date = LocalDate.now())))) }
-                    if (vaccines.isNotEmpty()) TextButton({ nav.push(Route.Vaccines) }) { Text("Tout voir (${vaccines.size})", color = c.accent) }
-                }
+                    if (vaccines.isNotEmpty()) LinkButton("Tout voir (${vaccines.size})") { nav.push(Route.Vaccines) }
+                } }
             }
         }
         if (me.notes.isNotBlank()) item { MvCard { Text("Notes", style = MaterialTheme.typography.titleMedium, color = c.text); Text(me.notes, color = c.text) } }
@@ -189,11 +187,11 @@ fun VaccinesScreen(padding: PaddingValues) {
     val data by load(personId) { val me = repo.current() ?: return@load null; Triple(db.persons(), me, db.vaccines(me.id)) }
     val (persons, me, list) = data ?: return
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         item { PrimaryButton("Ajouter un vaccin", { nav.push(Route.VaccineEdit(VaccineDraft(Vaccine(personId = me.id, name = "", date = LocalDate.now())))) }, icon = Icons.Default.Add) }
         if (list.isEmpty()) item { EmptyHint("Aucun vaccin", "Les dates et numéros de lot sont dans le carnet de santé.", Icons.Default.Vaccines) }
-        else item { MvCard { list.forEach { VaccineRow(it) } } }
+        else item { MvList { list.forEach { VaccineRow(it) } } }
     }
 }
 
@@ -265,7 +263,7 @@ fun PersonEditScreen(d: PersonDraft, padding: PaddingValues) {
             Spacer(Modifier.height(8.dp))
             DateField("Date de naissance", d.birth, { d.birth = it }, Modifier.fillMaxWidth(), clearable = true)
             Spacer(Modifier.height(8.dp))
-            ChipFlow { listOf("F" to "Femme", "H" to "Homme").forEach { (k, l) -> Chip(l, d.sex == k, { d.sex = if (d.sex == k) "" else k }) } }
+            Segmented(listOf("F" to "Femme", "H" to "Homme"), d.sex) { k -> d.sex = if (d.sex == k) "" else k }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(d.weight, { d.weight = it }, "Poids", number = true, suffix = "kg", modifier = Modifier.weight(1f))
@@ -306,7 +304,8 @@ fun PersonEditScreen(d: PersonDraft, padding: PaddingValues) {
             Text("Autres informations", style = MaterialTheme.typography.titleMedium, color = c.text)
             Spacer(Modifier.height(6.dp))
             Text("Don d'organes", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-            ChipFlow { listOf(0 to "Non précisé", 1 to "Oui", 2 to "Non").forEach { (k, l) -> Chip(l, d.organDonor == k, { d.organDonor = k }) } }
+            Spacer(Modifier.height(6.dp))
+            Segmented(listOf(0 to "Non précisé", 1 to "Oui", 2 to "Non"), d.organDonor) { d.organDonor = it }
             Spacer(Modifier.height(8.dp))
             Field(d.ssn, { d.ssn = it }, "Numéro de sécurité sociale (facultatif)", number = true, supporting = "Seulement dans le dossier PDF, jamais sur la fiche d'urgence.")
             Spacer(Modifier.height(6.dp))
@@ -395,8 +394,8 @@ fun EmergencyCardView(lines: List<Pair<String, String>>, big: Boolean = false) {
         }
         Spacer(Modifier.height(8.dp))
         lines.forEach { (k, v) ->
-            Text(k, fontSize = if (big) 15.sp else 12.sp, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
-            Text(v, fontSize = if (big) 22.sp else 16.sp, color = c.text, fontWeight = if (k == "Allergies") FontWeight.Bold else FontWeight.Medium)
+            Text(k, fontSize = if (big) 15.sp else 13.sp, lineHeight = if (big) 20.sp else 17.sp, color = c.textSecondary, modifier = Modifier.padding(top = 6.dp))
+            Text(v, fontSize = if (big) 22.sp else 17.sp, lineHeight = if (big) 28.sp else 23.sp, color = c.text, fontWeight = if (k == "Allergies") FontWeight.Bold else FontWeight.Medium)
         }
     }
 }
@@ -411,23 +410,23 @@ fun Onboarding(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(24.dp))
-        Text("Médifiche", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = c.accent)
+        Text("Médifiche", style = MaterialTheme.typography.displaySmall, color = c.accent)
         Text("Arriver chez le médecin avec tout ce qu'il faut savoir, en une page.", style = MaterialTheme.typography.titleMedium, color = c.text)
         Spacer(Modifier.height(4.dp))
-        listOf(
+        MvList(inset = 68.dp) { listOf(
             Icons.Default.Medication to ("Vos médicaments" to "Un rappel à chaque prise, une alerte avant la fin de la boîte."),
             Icons.Default.MonitorHeart to ("Votre santé au fil du temps" to "Symptômes, tension, analyses de sang : voyez ce qui s'améliore."),
             Icons.Default.MedicalServices to ("Votre rendez-vous" to "Un résumé clair à montrer ou à envoyer au médecin."),
         ).forEach { (icon, tx) ->
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
+            Row(Modifier.rowPad(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(icon, c.accent, 38.dp)
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text(tx.first, style = MaterialTheme.typography.titleMedium, color = c.text)
                     Text(tx.second, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                 }
             }
-        }
+        } }
         Spacer(Modifier.height(4.dp))
         Field(name, { name = it }, "Votre prénom", placeholder = "Pour personnaliser vos fiches")
         PrimaryButton("Commencer", {

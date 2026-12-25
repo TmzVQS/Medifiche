@@ -1,5 +1,6 @@
 package app.medifiche.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,9 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +104,7 @@ fun TravelScreen(padding: PaddingValues) {
             Text("Avant de partir", style = MaterialTheme.typography.titleMedium, color = c.text)
             Travel.checklist.forEach { item ->
                 fun toggle() { checks = if (item in checks) checks - item else checks + item; p.travelChecks = checks }
-                Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) { Checkbox(item in checks, { toggle() }); Text(item, color = c.text, modifier = Modifier.weight(1f)) }
+                Row(Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(item in checks, { toggle() }); Spacer(Modifier.width(6.dp)); Text(item, color = c.text, modifier = Modifier.weight(1f)) }
             }
             if (checks.isNotEmpty()) Chip("Tout décocher", false, { checks = emptySet(); p.travelChecks = checks })
         }

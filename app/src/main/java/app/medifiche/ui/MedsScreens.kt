@@ -36,11 +36,9 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -108,8 +106,7 @@ fun MedsScreen(padding: PaddingValues) {
     val past = list.filter { it.archived || (it.end != null && it.end.isBefore(today)) }
     var showPast by rememberSaveable { mutableStateOf(false) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    TitledList("Traitements", padding) {
         item { ScreenTitle("Traitements", if (persons.size > 1) me.name else null) }
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         item { PrimaryButton("Ajouter un traitement", { startAddTreatment(nav, me.id) }, icon = Icons.Default.Add) }
@@ -132,15 +129,15 @@ fun MedsScreen(padding: PaddingValues) {
         }
         if (current.isNotEmpty()) {
             item { SectionTitle("En cours") }
-            item { MvCard { current.forEach { TreatmentRow(it) } } }
+            item { MvList { current.forEach { TreatmentRow(it) } } }
         }
         if (asNeeded.isNotEmpty()) {
             item { SectionTitle("Si besoin") }
-            item { MvCard { asNeeded.forEach { TreatmentRow(it) } } }
+            item { MvList { asNeeded.forEach { TreatmentRow(it) } } }
         }
         if (past.isNotEmpty()) {
-            item { SectionTitle("Terminés (${past.size})", trailing = { TextButton({ showPast = !showPast }) { Text(if (showPast) "Masquer" else "Afficher", color = c.accent) } }) }
-            if (showPast) item { MvCard { past.forEach { TreatmentRow(it) } } }
+            item { SectionTitle("Terminés (${past.size})", trailing = { TextButton({ showPast = !showPast }) { Text(if (showPast) "Masquer" else "Afficher") } }) }
+            if (showPast) item { MvList { past.forEach { TreatmentRow(it) } } }
         }
     }
 }
@@ -218,7 +215,8 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
                 Text(Fmt.units(t.stock, t.unit) + (left?.let { " · environ $it jour${if (it > 1) "s" else ""}" } ?: ""),
                     style = MaterialTheme.typography.bodyLarge, color = if (left != null && left <= t.alertDays) c.warn else c.text)
                 if (left != null) Text("Fin estimée : ${Fmt.date(LocalDate.now().plusDays(left.toLong()))}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Spacer(Modifier.height(10.dp))
+                ChipFlow {
                     if (t.perBox > 0) Chip("1 boîte (${t.perBox})", false, {
                         app.repo.write { setStock(t.id, (t.stock) + t.perBox) }; nav.toast = "Boîte ajoutée au stock"
                     }, icon = Icons.Default.Add)
@@ -235,7 +233,8 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
             adh.percent?.let { pct ->
                 Text("$pct % des prises prévues ont été prises", color = if (pct >= 90) c.good else if (pct >= 70) c.warn else c.bad)
                 Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator({ pct / 100f }, Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = c.good, trackColor = c.field)
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(c.field)) { Box(Modifier.fillMaxWidth(pct.coerceIn(0, 100) / 100f).height(8.dp).clip(CircleShape).background(c.good)) }
+                Spacer(Modifier.height(6.dp))
                 Text("${adh.taken} prises · ${adh.skipped} sautées · ${adh.missed} non notées", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
@@ -248,7 +247,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (i.status == IntakeStatus.TAKEN) c.good else c.textSecondary))
                     Spacer(Modifier.width(10.dp))
-                    Text(Fmt.dateTime(at), style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
+                    Text(Fmt.dateTime(at), style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.weight(1f).padding(end = 10.dp))
                     Text(if (i.status == IntakeStatus.TAKEN) Fmt.units(i.qty, t.unit) else "sautée", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     IconButton({ removing = i.id }) { Icon(Icons.Default.Close, "Retirer cette prise", tint = c.textSecondary, modifier = Modifier.size(18.dp)) }
                 }
@@ -339,32 +338,29 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
         MvCard {
             Text("Quand ?", style = MaterialTheme.typography.titleMedium, color = c.text)
             Spacer(Modifier.height(8.dp))
-            ChipFlow {
-                Chip("À heures fixes", !d.asNeeded, { d.asNeeded = false })
-                Chip("Si besoin", d.asNeeded, { d.asNeeded = true })
-            }
+            Segmented(listOf(false to "À heures fixes", true to "Si besoin"), d.asNeeded) { d.asNeeded = it }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Compté en : ${d.unit}", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
-                TextButton({ units = !units }) { Text(if (units) "Fermer" else "Changer", color = c.accent) }
+                TextButton({ units = !units }) { Text(if (units) "Fermer" else "Changer") }
             }
             if (units) ChipFlow { (listOf(d.unit).filter { it !in Suggestions.units && it.isNotBlank() } + Suggestions.units).forEach { u -> Chip(u, d.unit == u, { d.unit = u; units = false }) } }
             Spacer(Modifier.height(8.dp))
             if (d.rx != null && d.doses.isEmpty()) RxAskDose(d)
             else if (!d.asNeeded) {
                 d.doses.forEachIndexed { i, dose ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(vertical = 4.dp)) {
                         TimeField("Prise ${i + 1}", dose.time, { d.doses[i] = dose.copy(time = it) }, Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         QtyStepper(dose.qty) { d.doses[i] = dose.copy(qty = it) }
                         IconButton({ if (d.doses.size > 1) d.doses.removeAt(i) }, enabled = d.doses.size > 1) {
-                            Icon(Icons.Default.Delete, "Retirer", tint = if (d.doses.size > 1) c.textSecondary else c.separator)
+                            Icon(Icons.Default.Delete, "Retirer", tint = c.textSecondary)
                         }
                     }
                 }
                 TextButton({
                     d.doses.add(Dose(d.freeTime(), d.doses.lastOrNull()?.qty ?: 1.0))
-                }) { Icon(Icons.Default.Add, null, tint = c.accent); Spacer(Modifier.width(6.dp)); Text("Ajouter une prise dans la journée", color = c.accent) }
+                }) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Ajouter une prise dans la journée") }
                 Spacer(Modifier.height(8.dp))
                 Text("Quels jours ?", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                 Spacer(Modifier.height(6.dp))
@@ -428,7 +424,7 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
         MvCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ordonnance et notes", style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
-                TextButton({ advanced = !advanced }) { Text(if (advanced) "Masquer" else "Afficher", color = c.accent) }
+                TextButton({ advanced = !advanced }) { Text(if (advanced) "Masquer" else "Afficher") }
             }
             if (advanced) {
                 Field(d.reason, { d.reason = it }, "Pour quoi ?", placeholder = "Par exemple : tension, migraine…")
@@ -453,7 +449,7 @@ fun TreatmentEditScreen(d: TreatmentDraft, padding: PaddingValues) {
 @Composable
 fun QtyStepper(value: Double, onChange: (Double) -> Unit) {
     val c = Palette.colors
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(c.field)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(CircleShape).background(c.field).height(48.dp)) {
         IconButton({ onChange((value - if (value <= 1.0) 0.25 else 0.5).coerceAtLeast(0.25)) }) { Icon(Icons.Default.Remove, "Moins", tint = c.text) }
         Text(Fmt.qty(value), style = MaterialTheme.typography.titleMedium, color = c.text, fontWeight = FontWeight.SemiBold)
         IconButton({ onChange(if (value < 1.0) value + 0.25 else value + 0.5) }) { Icon(Icons.Default.Add, "Plus", tint = c.text) }

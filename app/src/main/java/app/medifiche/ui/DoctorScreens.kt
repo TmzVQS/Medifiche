@@ -35,11 +35,9 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PresentToAll
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -87,8 +85,7 @@ fun DoctorScreen(padding: PaddingValues) {
     val upcoming = visits.filter { !it.done }.sortedBy { it.date ?: LocalDateTime.MAX }
     val past = visits.filter { it.done }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    TitledList("Médecin", padding) {
         item { ScreenTitle("Médecin", if (persons.size > 1) me.name else "Préparer, envoyer, montrer") }
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         item {
@@ -102,17 +99,17 @@ fun DoctorScreen(padding: PaddingValues) {
             }
         }
         item {
-            MvCard {
+            MvList {
                 RowItem("Voir ma fiche maintenant", "Sans rendez-vous : le résumé des derniers jours, à montrer ou à envoyer.", Icons.Default.PresentToAll) { nav.push(Route.QuickSheet(me.id, 30)) }
             }
         }
         if (upcoming.isNotEmpty()) {
             item { SectionTitle("À venir") }
-            item { MvCard { upcoming.forEach { VisitRow(it) } } }
+            item { MvList { upcoming.forEach { VisitRow(it) } } }
         }
         if (past.isNotEmpty()) {
             item { SectionTitle("Rendez-vous passés") }
-            item { MvCard { past.forEach { VisitRow(it) } } }
+            item { MvList { past.forEach { VisitRow(it) } } }
         }
     }
 }
@@ -123,7 +120,7 @@ private fun VisitRow(v: Visit) {
     RowItem(
         v.date?.let { Fmt.dateTime(it) } ?: "Date non fixée",
         listOf(v.doctor, v.specialty, v.reason).filter { it.isNotBlank() }.joinToString(" · "),
-        if (v.done) Icons.Default.TaskAlt else Icons.Default.MedicalServices,
+        if (v.done) Icons.Default.TaskAlt else Icons.Default.MedicalServices, if (v.done) Tints.gray else Tints.blue,
         onClick = { nav.push(Route.VisitView(v.id)) },
     )
 }
@@ -267,9 +264,7 @@ fun QuickSheetScreen(personId: Long, days: Int, padding: PaddingValues) {
     val s = data ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(7 to "7 jours", 14 to "14 jours", 30 to "30 jours", 90 to "3 mois").forEach { (n, l) -> Chip(l, period == n, { period = n }) }
-        }
+        Segmented(listOf(7 to "7 jours", 14 to "14 jours", 30 to "30 jours", 90 to "3 mois"), period) { period = it }
         SheetActions(s)
         ConsultContent(s, big = false)
     }
@@ -309,11 +304,9 @@ private fun SheetActions(s: ConsultSummary) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)
     }
     FoldCard("Autres façons de la donner", "Ouvrir le PDF, copier le texte, envoi chiffré.") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("Ouvrir le PDF", { withPdf { openPdf(context, it) } }, Modifier.weight(1f), icon = Icons.Default.PictureAsPdf)
-            SecondaryButton("Copier le texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" },
-                Modifier.weight(1f), icon = Icons.Default.ContentCopy)
-        }
+        SecondaryButton("Ouvrir le PDF", { withPdf { openPdf(context, it) } }, icon = Icons.Default.PictureAsPdf)
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton("Copier le texte", { copy(context, "Fiche", s.text()); nav.toast = "Texte copié : collez-le dans un message" }, icon = Icons.Default.ContentCopy)
         Spacer(Modifier.height(8.dp))
         SecondaryButton("Envoi chiffré (lien ou QR code)", {
             scope.launch {
@@ -350,18 +343,19 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
     val t: TextUnit = if (big) 19.sp else 15.sp
     val small: TextUnit = if (big) 16.sp else 13.sp
     val head: TextUnit = if (big) 22.sp else 17.sp
+    val lh: TextUnit = if (big) 26.sp else 21.sp
 
     @Composable
     fun Block(title: String, color: Color? = null, content: @Composable () -> Unit) {
         MvCard(color = color) {
-            Text(title, fontSize = head, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(title, fontSize = head, lineHeight = if (big) 28.sp else 23.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Spacer(Modifier.height(6.dp))
             content()
         }
     }
     @Composable
     fun Line(text: String, color: Color = c.text, bold: Boolean = false) =
-        Text(text, fontSize = t, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(vertical = 2.dp))
+        Text(text, fontSize = t, lineHeight = lh, color = color, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(vertical = 2.dp))
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Block("${p.name}" + (p.age?.let { ", $it ans" } ?: "")) {
@@ -384,14 +378,14 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
         }
         if (s.symptoms.isNotEmpty()) Block("Symptômes") {
             s.symptoms.forEach { st ->
-                Text(st.name, fontSize = t, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 6.dp))
+                Text(st.name, fontSize = t, lineHeight = lh, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 6.dp))
                 Text(buildString {
                     append("${st.days} jour${if (st.days > 1) "s" else ""}, ${st.count} fois")
                     st.avg?.let { append(" · moyenne ${Fmt.num(it, 1)}/10, max ${st.max}/10") }
                     st.trend?.let { tr -> append(when { tr >= 1 -> " · en hausse"; tr <= -1 -> " · en baisse"; else -> " · stable" }) }
-                }, fontSize = small, color = c.textSecondary)
+                }, fontSize = small, lineHeight = lh, color = c.textSecondary)
                 if (st.areas.isNotEmpty() || st.triggers.isNotEmpty())
-                    Text((st.areas + st.triggers).joinToString(", "), fontSize = small, color = c.textSecondary)
+                    Text((st.areas + st.triggers).joinToString(", "), fontSize = small, lineHeight = lh, color = c.textSecondary)
                 Spacer(Modifier.height(4.dp))
                 DayBars(st.perDay, s.from, s.to, if (big) 40 else 28)
             }
@@ -406,12 +400,12 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
         Block("Traitements en cours") {
             if (current.isEmpty()) Line("Aucun traitement noté.", c.textSecondary)
             current.forEach { a ->
-                Text(a.treatment.name, fontSize = t, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 4.dp))
+                Text(a.treatment.name, fontSize = t, lineHeight = lh, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 4.dp))
                 Text(buildString {
                     append(a.treatment.scheduleText())
                     a.percent?.let { append(" · $it % des prises") }
                     if (a.asNeededCount > 0) append(" · pris ${a.asNeededCount} fois")
-                }, fontSize = small, color = c.textSecondary)
+                }, fontSize = small, lineHeight = lh, color = c.textSecondary)
             }
         }
         if (s.showLab) s.lastLab?.let { l ->
@@ -421,8 +415,8 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
                 out.forEach { v -> Line("${v.label} : ${v.text()} (réf. ${v.rangeText()})", c.warn, bold = true) }
                 s.labBefore?.let { b ->
                     val r = LabCompare.compare(b, l)
-                    Text("Par rapport au ${Fmt.date(b.date)} : ${headline(r)}", fontSize = small, color = c.textSecondary)
-                    (r.worse + r.better).take(8).forEach { x -> Text("${x.label} : ${x.before.text()} → ${x.after.text()}", fontSize = small, color = c.text) }
+                    Text("Par rapport au ${Fmt.date(b.date)} : ${headline(r)}", fontSize = small, lineHeight = lh, color = c.textSecondary)
+                    (r.worse + r.better).take(8).forEach { x -> Text("${x.label} : ${x.before.text()} → ${x.after.text()}", fontSize = small, lineHeight = lh, color = c.text) }
                 }
             }
         }
@@ -434,7 +428,7 @@ fun ConsultContent(s: ConsultSummary, big: Boolean) {
                 Line("${Fmt.dayShort(d)} : ${n.name}" + if (n.note.isNotBlank()) " – ${n.note}" else "")
             }
         }
-        Text("Données saisies par le patient, sans valeur de diagnostic.", fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.padding(4.dp))
+        Text("Données saisies par le patient, sans valeur de diagnostic.", fontSize = 13.sp, lineHeight = 18.sp, color = c.textSecondary, modifier = Modifier.padding(4.dp))
     }
 }
 
@@ -460,15 +454,15 @@ fun ConsultModeScreen(r: Route.ConsultMode) {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Fiche de consultation", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text("Préparée par le patient avec Médifiche", fontSize = 14.sp, color = c.textSecondary)
+                    Text("Fiche de consultation", style = MaterialTheme.typography.headlineSmall, color = c.text)
+                    Text("Préparée par le patient avec Médifiche", fontSize = 14.sp, lineHeight = 19.sp, color = c.textSecondary)
                 }
                 IconButton({ nav.pop() }, Modifier.clip(RoundedCornerShape(50)).background(c.field).size(44.dp)) { Icon(Icons.Default.Close, "Fermer", tint = c.text) }
             }
             Spacer(Modifier.height(12.dp))
             ConsultContent(s, big = true)
             Spacer(Modifier.height(16.dp))
-            TextButton({ nav.pop() }, Modifier.fillMaxWidth()) { Text("Fermer", color = c.accent, fontSize = 18.sp) }
+            TextButton({ nav.pop() }, Modifier.fillMaxWidth()) { Text("Fermer", fontSize = 18.sp) }
         }
     }
 }

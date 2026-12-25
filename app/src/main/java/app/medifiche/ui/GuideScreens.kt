@@ -29,12 +29,10 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,7 +82,7 @@ fun GuidesScreen(padding: PaddingValues) {
     val (persons, me, entries) = data ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PersonChips(persons, me.id) { app.prefs.setPerson(it) }
-        MvCard {
+        MvList {
             Guide.entries.filter { it != Guide.CYCLE || me.sex != "H" }.forEach { g ->
                 val n = GuideStats.mine(g, entries).size
                 RowItem(g.label, g.sub + if (n > 0) "\n$n noté${if (n > 1) "s" else ""} en 30 jours" else "", guideIcon(g), onClick = { nav.push(Route.GuideView(g)) })
@@ -131,7 +129,7 @@ fun GuideScreen(g: Guide, padding: PaddingValues) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE)).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
                 IconButton({ month = ym.minusMonths(1).toString() }) { Icon(Icons.Default.ChevronLeft, "Mois précédent", tint = c.textSecondary) }
-                IconButton({ month = ym.plusMonths(1).toString() }, enabled = ym < YearMonth.now()) { Icon(Icons.Default.ChevronRight, "Mois suivant", tint = if (ym < YearMonth.now()) c.textSecondary else c.separator) }
+                IconButton({ month = ym.plusMonths(1).toString() }, enabled = ym < YearMonth.now()) { Icon(Icons.Default.ChevronRight, "Mois suivant", tint = c.textSecondary) }
             }
             val rows = GuideStats.month(g, all, ym, needed = needed)
             if (rows.isEmpty()) Text("Rien de noté ce mois-ci.", color = c.textSecondary)
@@ -213,7 +211,7 @@ private fun BpSection(personId: Long, all: List<Entry>, follows: List<Follow>) {
                         Text("Du ${Fmt.date(f.start)} (${r.done} mesure${if (r.done > 1) "s" else ""} sur 18)", color = c.textSecondary, style = MaterialTheme.typography.labelLarge)
                         BpAverage(r)
                     }
-                    IconButton({ confirm = f }) { Icon(Icons.Default.Schedule, "Retirer de la liste", tint = c.separator) }
+                    IconButton({ confirm = f }) { Icon(Icons.Default.Schedule, "Retirer de la liste", tint = c.textSecondary) }
                 }
             }
         }
@@ -304,8 +302,7 @@ fun GuideEntryScreen(d: GuideDraft, padding: PaddingValues) {
                 Text("${d.intensity}/10", style = MaterialTheme.typography.headlineSmall, color = c.text)
             }
             Text(intensityWord(d.intensity).replaceFirstChar { it.uppercase() }, color = c.textSecondary)
-            Slider(d.intensity.toFloat(), { d.intensity = it.roundToInt() }, valueRange = 0f..10f, steps = 9,
-                colors = SliderDefaults.colors(thumbColor = intensityColor(d.intensity.coerceAtLeast(2)), activeTrackColor = intensityColor(d.intensity.coerceAtLeast(2))))
+            IntensitySlider(d.intensity) { d.intensity = it }
         }
         g.chips.forEach { (title, list) ->
             MvCard {
@@ -386,7 +383,7 @@ fun PreventionScreen(padding: PaddingValues) {
     }
     dating?.let { i ->
         var date by remember(i) { mutableStateOf(nav.today) }
-        androidx.compose.material3.AlertDialog(onDismissRequest = { dating = null }, title = { Text(i.title) }, text = { DateField("Fait le", date, { it?.let { v -> date = v } }, Modifier.fillMaxWidth()) },
+        AlertDialog(onDismissRequest = { dating = null }, title = { Text(i.title) }, text = { DateField("Fait le", date, { it?.let { v -> date = v } }, Modifier.fillMaxWidth()) },
             confirmButton = { TextButton({ app.repo.write { save(PrevDone(personId = me.id, item = i.key, date = date)) }; dating = null }, enabled = !date.isAfter(nav.today)) { Text("Enregistrer") } },
             dismissButton = { TextButton({ dating = null }) { Text("Annuler") } })
     }

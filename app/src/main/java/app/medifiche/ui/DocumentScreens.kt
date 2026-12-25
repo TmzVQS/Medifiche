@@ -108,8 +108,8 @@ fun DocumentsScreen(padding: PaddingValues) {
             tile("Photographier", Icons.Default.PhotoCamera) { camera() }
             tile("Galerie", Icons.Default.PhotoLibrary) { gallery() }
         }
-        MvCard {
-            if (docs.isEmpty()) EmptyHint("Aucune photo", "Ordonnances, comptes rendus, carte de groupe sanguin…", Icons.Default.Description)
+        if (docs.isEmpty()) MvCard { EmptyHint("Aucune photo", "Ordonnances, comptes rendus, carte de groupe sanguin…", Icons.Default.Description) }
+        else MvList {
             docs.forEach { x -> RowItem(x.name, listOfNotNull(Fmt.date(x.date), names[x.treatmentId], x.note.ifBlank { null }).joinToString(" · "), Icons.Default.Description, onClick = { nav.push(Route.DocumentView(x.id)) }) }
         }
         Text("Les photos restent dans l'espace privé de Médifiche (pas dans la galerie) et sont comprises dans la sauvegarde chiffrée. La position GPS est retirée.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
@@ -134,14 +134,14 @@ fun DocumentScreen(id: Long, padding: PaddingValues) {
             var zoom by remember { mutableFloatStateOf(1f) }
             var shift by remember { mutableStateOf(Offset.Zero) }
             // Hors zoom, le doigt fait défiler l'écran ; zoomé, il déplace la photo
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pointerInput(zoom > 1f) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).pointerInput(zoom > 1f) {
                 if (zoom > 1f) detectTransformGestures { _, pan, z, _ ->
                     zoom = (zoom * z).coerceIn(1f, 6f)
                     val mx = size.width * (zoom - 1) / 2; val my = size.height * (zoom - 1) / 2
                     shift = if (zoom == 1f) Offset.Zero else Offset((shift.x + pan.x * zoom).coerceIn(-mx, mx), (shift.y + pan.y * zoom).coerceIn(-my, my))
                 }
             }) { Image(img, d.name, Modifier.fillMaxWidth().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = shift.x; translationY = shift.y }, contentScale = ContentScale.FillWidth) }
-            ChipFlow { listOf(1f to "Entière", 2f to "Agrandir", 4f to "Agrandir plus").forEach { (z, l) -> Chip(l, zoom == z, { zoom = z; shift = Offset.Zero }) } }
+            Segmented(listOf(1f to "Entière", 2f to "Agrandir", 4f to "Agrandir plus"), zoom) { zoom = it; shift = Offset.Zero }
         }
         MvCard {
             Field(name, { name = it }, "Nom")

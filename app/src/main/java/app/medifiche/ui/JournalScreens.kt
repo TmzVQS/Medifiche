@@ -84,8 +84,7 @@ fun JournalScreen(padding: PaddingValues) {
     val (persons, me, s) = loaded
     val zone = ZoneId.systemDefault()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    TitledList("Journal", padding) {
         item { ScreenTitle("Journal", if (persons.size > 1) me.name else "Ce que vous ressentez et mesurez, jour après jour") }
         item { PersonChips(persons, me.id) { app.prefs.setPerson(it) } }
         item {
@@ -96,13 +95,13 @@ fun JournalScreen(padding: PaddingValues) {
             }
         }
         item {
-            MvCard {
-                RowItem("Suivis guidés", "Tension, migraine, sommeil… Médifiche vous dit quoi noter et quand.", Icons.Default.Checklist) { nav.push(Route.Guides) }
-                RowItem("Analyses de sang", "Lire un compte rendu et comparer d'une année à l'autre.", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
+            MvList {
+                RowItem("Suivis guidés", "Tension, migraine, sommeil… Médifiche vous dit quoi noter et quand.", Icons.Default.Checklist, Tints.violet) { nav.push(Route.Guides) }
+                RowItem("Analyses de sang", "Lire un compte rendu et comparer d'une année à l'autre.", Icons.Default.Bloodtype, Tints.pink) { nav.push(Route.Labs) }
             }
         }
         if (started) item {
-            ChipFlow { listOf(7 to "7 jours", 30 to "30 jours", 90 to "3 mois", 365 to "1 an").forEach { (n, l) -> Chip(l, days == n, { days = n }) } }
+            Segmented(listOf(7 to "7 jours", 30 to "30 jours", 90 to "3 mois", 365 to "1 an"), days) { days = it }
         }
         if (s.entries.isEmpty()) item {
             MvCard { if (started) EmptyHint("Rien sur cette période", "Choisissez une période plus longue ci-dessus.", Icons.AutoMirrored.Filled.EventNote)
@@ -116,7 +115,7 @@ fun JournalScreen(padding: PaddingValues) {
         if (s.measures.isNotEmpty()) {
             item { SectionTitle("Mesures") }
             item {
-                MvCard {
+                MvList {
                     s.measures.forEach { m ->
                         RowItem(m.measure.label, if (m.count == 1) m.measure.format(m.last.value!!, m.last.value2)
                             else "Dernière : ${m.measure.format(m.last.value!!, m.last.value2)} · de ${Fmt.num(m.min, m.measure.decimals)} à ${Fmt.num(m.max, m.measure.decimals)} (${m.count} mesures)",
@@ -130,8 +129,8 @@ fun JournalScreen(padding: PaddingValues) {
             val byDay = s.entries.groupBy { Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate() }
             byDay.forEach { (day, list) ->
                 item {
-                    MvCard {
-                        Text(Fmt.dayLong(day), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    MvList {
+                        Text(Fmt.dayLong(day), style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.rowPad())
                         list.forEach { e -> EntryRow(e) { nav.push(Route.EntryEdit(EntryDraft(e))) } }
                     }
                 }
@@ -211,9 +210,7 @@ fun SymptomScreen(personId: Long, name: String, padding: PaddingValues) {
     val (st, list) = data ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(30 to "30 jours", 90 to "3 mois", 365 to "1 an").forEach { (n, l) -> Chip(l, days == n, { days = n }) }
-        }
+        Segmented(listOf(30 to "30 jours", 90 to "3 mois", 365 to "1 an"), days) { days = it }
         if (st == null) { EmptyHint("Rien sur cette période", "Choisissez une période plus longue."); return@Column }
         MvCard {
             Text("${st.days} jour${if (st.days > 1) "s" else ""} sur $days · ${st.count} fois", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -222,8 +219,8 @@ fun SymptomScreen(personId: Long, name: String, padding: PaddingValues) {
             Spacer(Modifier.height(10.dp))
             DayBars(st.perDay, LocalDate.now().minusDays(days - 1L), LocalDate.now(), 70)
             Row(Modifier.fillMaxWidth()) {
-                Text(Fmt.date(LocalDate.now().minusDays(days - 1L)), fontSize = 11.sp, color = c.textSecondary, modifier = Modifier.weight(1f))
-                Text("aujourd'hui", fontSize = 11.sp, color = c.textSecondary)
+                Text(Fmt.date(LocalDate.now().minusDays(days - 1L)), fontSize = 12.sp, lineHeight = 16.sp, color = c.textSecondary, modifier = Modifier.weight(1f))
+                Text("aujourd'hui", fontSize = 12.sp, lineHeight = 16.sp, color = c.textSecondary)
             }
         }
         if (st.areas.isNotEmpty() || st.triggers.isNotEmpty()) MvCard {
@@ -233,7 +230,7 @@ fun SymptomScreen(personId: Long, name: String, padding: PaddingValues) {
                 Text("Circonstances les plus fréquentes", style = MaterialTheme.typography.labelLarge, color = c.textSecondary); Text(st.triggers.joinToString(", "), color = c.text)
             }
         }
-        MvCard {
+        MvList {
             list.forEach { e -> EntryRow(e) { nav.push(Route.EntryEdit(EntryDraft(e))) } }
         }
     }
@@ -291,8 +288,7 @@ fun EntryEditScreen(d: EntryDraft, padding: PaddingValues) {
                         Text("${d.intensity}/10", style = MaterialTheme.typography.headlineSmall, color = c.text, fontWeight = FontWeight.Bold)
                     }
                     Text(intensityWord(d.intensity).replaceFirstChar { it.uppercase() }, color = c.textSecondary)
-                    Slider(d.intensity.toFloat(), { d.intensity = it.roundToInt() }, valueRange = 0f..10f, steps = 9,
-                        colors = SliderDefaults.colors(thumbColor = intensityColor(d.intensity.coerceAtLeast(2)), activeTrackColor = intensityColor(d.intensity.coerceAtLeast(2))))
+                    IntensitySlider(d.intensity) { d.intensity = it }
                 }
             }
             EntryKind.MEASURE -> {

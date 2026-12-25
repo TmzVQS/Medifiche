@@ -16,11 +16,9 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -125,7 +123,7 @@ fun FollowCards(t: Treatment) {
         AlertDialog(onDismissRequest = { opened = null }, title = { Text("${ch.kind.label}, ${Fmt.date(ch.date)}") }, text = {
             Column { if (ch.text.isNotBlank()) Text(ch.text); Spacer(Modifier.height(8.dp)); Field(note, { note = it }, if (ch.kind == ChangeKind.FEEDBACK) "Effet gênant, remarque" else "Pourquoi ?", singleLine = false) }
         }, confirmButton = { TextButton({ app.repo.write { save(ch.copy(note = note.trim())) }; opened = null }) { Text("Enregistrer") } },
-            dismissButton = { TextButton({ app.repo.write { deleteChange(ch.id) }; opened = null }) { Text("Effacer", color = c.bad) } })
+            dismissButton = { TextButton({ app.repo.write { deleteChange(ch.id) }; opened = null }, danger = true) { Text("Effacer") } })
     }
 }
 

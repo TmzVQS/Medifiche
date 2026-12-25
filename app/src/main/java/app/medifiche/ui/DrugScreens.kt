@@ -48,7 +48,6 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -124,7 +123,7 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
     }
 
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Field(q, { q = it }, "Nom du médicament ou substance", placeholder = "Doliprane, ibuprofène…", trailing = {
                 if (q.isNotBlank()) IconButton(scan) { Icon(Icons.Default.QrCodeScanner, "Scanner une boîte", tint = c.accent) }
@@ -148,7 +147,7 @@ fun FindDrugScreen(r: Route.FindDrug, padding: PaddingValues) {
         val others = found?.third ?: emptyList()
         // Par paquets de 10 : seuls ceux à l'écran sont dessinés
         fun cards(drugs: List<Drug>) = items(drugs.chunked(10).size) { i ->
-            MvCard {
+            MvList {
                 drugs.chunked(10)[i].forEach { d ->
                     RowItem(d.shortName, listOf(d.form, d.substances.joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ") +
                         if (!d.marketed) " · plus commercialisé" else "",
@@ -179,7 +178,7 @@ fun DrugBaseCard() {
     val st by app.bdpm.state.collectAsState()
     MvCard(color = c.accent.copy(alpha = 0.10f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CloudDownload, null, tint = c.accent)
+            IconBadge(Icons.Default.CloudDownload, c.accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (app.bdpm.installed) "Mettre à jour la liste des médicaments" else "Télécharger la liste des médicaments",

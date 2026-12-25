@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +65,7 @@ fun PharmacyScreen(padding: PaddingValues) {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("Les médicaments de la maison, pour toute la famille. Scannez chaque boîte : la date de péremption et le lot sont lus dans le code.",
                 style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
@@ -90,16 +89,14 @@ fun PharmacyScreen(padding: PaddingValues) {
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PharmaFilter.entries.forEach { f ->
-                    val n = when (f) { PharmaFilter.ALL -> list.size; PharmaFilter.SOON -> list.count(::soon); PharmaFilter.BUY -> list.count { it.toBuy || it.qty == 0 } }
-                    Chip("${f.label} ($n)", filter == f, { filter = f })
-                }
-            }
+            Segmented(PharmaFilter.entries.map { f ->
+                val n = when (f) { PharmaFilter.ALL -> list.size; PharmaFilter.SOON -> list.count(::soon); PharmaFilter.BUY -> list.count { it.toBuy || it.qty == 0 } }
+                f to "${f.label} ($n)"
+            }, filter) { filter = it }
         }
         if (shown.isEmpty()) item { EmptyHint(if (list.isEmpty()) "Armoire vide" else "Rien ici", if (list.isEmpty()) "Ajoutez les boîtes que vous avez à la maison." else "", Icons.Default.Inventory2) }
         else item {
-            MvCard {
+            MvList {
                 shown.forEach { p ->
                     val days = p.expiry?.let { ChronoUnit.DAYS.between(today, it) }
                     RowItem(
@@ -144,7 +141,7 @@ fun PharmacyEditScreen(d: PharmacyDraft, padding: PaddingValues) {
                     if (p.expiry != null) d.expiry = p.expiry
                 }) }) { Icon(Icons.Default.Search, "Chercher", tint = c.accent) }
             })
-            if (d.cis.isNotEmpty()) androidx.compose.material3.TextButton({ nav.push(Route.DrugInfo(d.cis)) }) { Text("Voir la fiche du médicament", color = c.accent) }
+            if (d.cis.isNotEmpty()) LinkButton("Voir la fiche du médicament") { nav.push(Route.DrugInfo(d.cis)) }
         }
         MvCard {
             DateField("Date de péremption", d.expiry, { d.expiry = it }, Modifier.fillMaxWidth(), clearable = true)

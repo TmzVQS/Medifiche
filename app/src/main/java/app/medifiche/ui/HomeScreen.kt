@@ -1,5 +1,12 @@
 package app.medifiche.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.TaskAlt
@@ -43,12 +50,9 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,21 +126,19 @@ fun HomeScreen(padding: PaddingValues) {
     val many = d.persons.size > 1
     val me = app.repo.current()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    TitledList(if (day == today) "Aujourd'hui" else Fmt.dayLong(day), padding) {
         item {
-            ScreenTitle(if (day == today) "Aujourd'hui" else Fmt.dayLong(day), if (day == today) Fmt.dayLong(day) else Fmt.ago(day)) {
-                IconButton({ go(day.minusDays(1)) }) { Icon(Icons.Default.ChevronLeft, "Jour précédent", tint = c.textSecondary) }
-                IconButton({ go(day.plusDays(1)) }, enabled = day.isBefore(today.plusDays(7))) { Icon(Icons.Default.ChevronRight, "Jour suivant", tint = c.textSecondary) }
+            ScreenTitle(if (day == today) "Aujourd'hui" else Fmt.dayLong(day), eyebrow = if (day == today) Fmt.dayLong(day) else Fmt.ago(day)) {
                 IconButton({ nav.push(Route.Settings) }) { Icon(Icons.Default.Settings, "Réglages", tint = c.text) }
             }
         }
+        item { WeekStrip(day, today, ::go) }
 
         // Demandé seulement quand il y a quelque chose à rappeler
         if (!notifAsked && Build.VERSION.SDK_INT >= 33 && (d.treated || d.nextVisit != null)) item {
             MvCard(color = c.accent.copy(alpha = 0.12f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.NotificationsActive, null, tint = c.accent)
+                    IconBadge(Icons.Default.NotificationsActive, c.accent)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Autoriser les rappels", style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -169,7 +171,7 @@ fun HomeScreen(padding: PaddingValues) {
             SectionTitle("Prises prévues", trailing = {
                 if (d.slots.isNotEmpty()) {
                     val done = d.slots.count { it.intake != null }
-                    Text("$done / ${d.slots.size}", style = MaterialTheme.typography.labelMedium, color = if (done == d.slots.size) c.good else c.textSecondary)
+                    Text("$done / ${d.slots.size}", style = MaterialTheme.typography.titleMedium, color = if (done == d.slots.size) c.good else c.textSecondary)
                 }
             })
         }
@@ -185,16 +187,16 @@ fun HomeScreen(padding: PaddingValues) {
             val groups = d.slots.groupBy { it.at.toLocalTime() }
             groups.forEach { (time, list) ->
                 item {
-                    MvCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Schedule, null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
+                    MvList(inset = 16.dp) {
+                        Row(Modifier.fillMaxWidth().rowPad(2.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Schedule, null, tint = c.accent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(Fmt.time(time), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
                             if (list.size > 1 && list.any { it.intake == null }) TextButton({
                                 val todo = list.filter { it.intake == null }
                                 app.repo.write { todo.forEach { record(it.asIntake(IntakeStatus.TAKEN)) } }
                                 todo.forEach { Reminders.dismiss(context, it.treatment.id, it.plannedMs) }
-                            }) { Text("Tout pris", color = c.accent) }
+                            }) { Text("Tout pris") }
                         }
                         list.forEach { s -> SlotRow(s, s.lateAt(nav.now), if (many) d.persons.firstOrNull { it.id == s.treatment.personId } else null, onMenu = { slotMenu = s }) {
                             if (s.intake == null) record(app, s, IntakeStatus.TAKEN, context) else slotMenu = s
@@ -207,29 +209,34 @@ fun HomeScreen(padding: PaddingValues) {
         if (d.asNeeded.isNotEmpty()) {
             item { SectionTitle("Si besoin") }
             item {
-                MvCard {
+                // Gros texte : le bouton passe dessous, le nom du médicament garde toute la largeur
+                val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f
+                MvList {
                     d.asNeeded.forEach { (t, taken) ->
                         val p = if (many) d.persons.firstOrNull { it.id == t.personId } else null
                         val count = taken.size
                         val over = t.maxPerDay > 0 && count >= t.maxPerDay
-                        RowItem(
+                        val take: @Composable () -> Unit = {
+                            TextButton({
+                                // Double appui : une seule prise
+                                val at = android.os.SystemClock.uptimeMillis()
+                                if (at - (lastNeeded.put(t.id, at) ?: 0L) < 1500) return@TextButton
+                                app.repo.write { record(Intake(treatmentId = t.id, personId = t.personId, planned = 0, time = nowOn(day), status = IntakeStatus.TAKEN, qty = t.doses.firstOrNull()?.qty ?: 1.0)) }
+                                nav.toast = "${t.name} : prise notée" + if (t.maxPerDay in 1..count) ". Attention : plus que le maximum indiqué (${t.maxPerDay} par jour)" else ""
+                            }) { Text("J'en prends") }
+                        }
+                        Column { RowItem(
                             t.name + (p?.let { " · ${it.name}" } ?: ""),
                             buildString {
                                 append(if (count == 0) (if (day == today) "Pas pris aujourd'hui" else "Rien de noté ce jour-là") else "Pris $count fois (dernière à ${Fmt.time(java.time.Instant.ofEpochMilli(taken.maxOf { it.time }).atZone(ZoneId.systemDefault()).toLocalTime())})")
                                 if (t.maxPerDay > 0) append(" · maximum ${t.maxPerDay} par jour")
                             },
                             Icons.Default.Medication, if (over) c.bad else null,
-                            trailing = {
-                                TextButton({
-                                    // Double appui : une seule prise
-                                    val at = android.os.SystemClock.uptimeMillis()
-                                    if (at - (lastNeeded.put(t.id, at) ?: 0L) < 1500) return@TextButton
-                                    app.repo.write { record(Intake(treatmentId = t.id, personId = t.personId, planned = 0, time = nowOn(day), status = IntakeStatus.TAKEN, qty = t.doses.firstOrNull()?.qty ?: 1.0)) }
-                                    nav.toast = "${t.name} : prise notée" + if (t.maxPerDay in 1..count) ". Attention : plus que le maximum indiqué (${t.maxPerDay} par jour)" else ""
-                                }) { Text("J'en prends", color = c.accent) }
-                            },
+                            trailing = if (large) null else take,
                             onClick = { nav.push(Route.TreatmentView(t.id)) },
                         )
+                            if (large) Box(Modifier.padding(start = 62.dp, bottom = 8.dp)) { take() }
+                        }
                     }
                 }
             }
@@ -238,7 +245,7 @@ fun HomeScreen(padding: PaddingValues) {
         // ---- Alertes
         if (d.alerts.isNotEmpty()) {
             item { SectionTitle("À surveiller") }
-            item { MvCard { d.alerts.forEach { AlertRow(it) } } }
+            item { MvList(inset = 38.dp) { d.alerts.forEach { AlertRow(it) } } }
         }
 
         d.nextVisit?.let { v ->
@@ -246,7 +253,7 @@ fun HomeScreen(padding: PaddingValues) {
                 val p = d.persons.firstOrNull { it.id == v.personId }
                 MvCard(onClick = { nav.push(Route.VisitView(v.id)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MedicalServices, null, tint = c.accent)
+                        IconBadge(Icons.Default.MedicalServices, Tints.blue)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Prochain rendez-vous" + if (many && p != null) " · ${p.name}" else "", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
@@ -261,11 +268,11 @@ fun HomeScreen(padding: PaddingValues) {
 
         item { SectionTitle("Raccourcis") }
         item {
-            TileRow {
-                tile("Analyses de sang", Icons.Default.Bloodtype) { nav.push(Route.Labs) }
-                tile("Armoire à pharmacie", Icons.Default.Inventory2) { nav.push(Route.Pharmacy) }
+            TileRow(wide = true) {
+                tile("Analyses de sang", Icons.Default.Bloodtype, tint = Tints.pink) { nav.push(Route.Labs) }
+                tile("Armoire à pharmacie", Icons.Default.Inventory2, tint = Tints.violet) { nav.push(Route.Pharmacy) }
                 tile("Fiche d'urgence", Icons.Default.WarningAmber, tint = c.bad) { nav.push(Route.Emergency) }
-                tile("Vaccins", Icons.Default.Vaccines) { nav.push(Route.Vaccines) }
+                tile("Vaccins", Icons.Default.Vaccines, tint = Tints.blue) { nav.push(Route.Vaccines) }
             }
         }
     }
@@ -290,7 +297,7 @@ private fun SlotRow(s: DoseSlot, late: Boolean, person: Person?, onMenu: () -> U
     val c = Palette.colors
     val taken = s.intake?.status == IntakeStatus.TAKEN
     val skipped = s.intake?.status == IntakeStatus.SKIPPED
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onMenu).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onMenu).rowPad(7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (person != null) { Avatar(person, 28); Spacer(Modifier.width(10.dp)) }
         Column(Modifier.weight(1f)) {
             Text(s.treatment.name, style = MaterialTheme.typography.bodyLarge, color = if (skipped) c.textSecondary else c.text,
@@ -301,10 +308,10 @@ private fun SlotRow(s: DoseSlot, late: Boolean, person: Person?, onMenu: () -> U
                 late -> "${Fmt.units(s.dose.qty, s.treatment.unit)} · pas encore noté"
                 else -> Fmt.units(s.dose.qty, s.treatment.unit)
             }
-            Text(if (taken || skipped) "${Fmt.units(s.dose.qty, s.treatment.unit)} · $sub" else sub, style = MaterialTheme.typography.bodySmall,
+            Text(if (taken || skipped) "${Fmt.units(s.dose.qty, s.treatment.unit)} · $sub" else sub, style = MaterialTheme.typography.bodyMedium,
                 color = if (late) c.warn else c.textSecondary)
         }
-        if (skipped) Icon(Icons.Default.Block, "Sauté", tint = c.textSecondary, modifier = Modifier.padding(8.dp))
+        if (skipped) Icon(Icons.Default.Block, "Sauté", tint = c.textSecondary, modifier = Modifier.padding(12.dp))
         else CheckCircle(taken, c.good, onCheck)
     }
 }
@@ -320,29 +327,54 @@ private fun SlotDialog(s: DoseSlot, day: LocalDate, onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text(s.treatment.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${Fmt.units(s.dose.qty, s.treatment.unit)} prévu à ${Fmt.time(s.at.toLocalTime())}")
-                if (pickTime) TimeField("Pris à", time, { time = it })
+                if (pickTime) TimeField("Pris à", time, { time = it }, Modifier.fillMaxWidth())
+                MvList {
+                    if (s.intake != null) RowItem("Annuler ce qui est noté", null, Icons.AutoMirrored.Filled.Undo, Tints.gray) { app.repo.write { undoIntake(s.intake.id) }; onClose() }
+                    if (s.intake?.status != IntakeStatus.TAKEN && !pickTime) RowItem("Pris à une autre heure", null, Icons.Default.Schedule, Tints.blue) { pickTime = true }
+                    if (s.intake == null) RowItem("Sauter cette prise", null, Icons.Default.Block, Tints.gray) { record(app, s, IntakeStatus.SKIPPED, context); onClose() }
+                    RowItem("Voir le traitement", null, Icons.Default.Medication) { onClose(); nav.push(Route.TreatmentView(s.treatment.id)) }
+                }
             }
         },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                if (s.intake != null) TextButton({
-                    app.repo.write { undoIntake(s.intake.id) }; onClose()
-                }) { Icon(Icons.AutoMirrored.Filled.Undo, null); Spacer(Modifier.width(6.dp)); Text("Annuler ce qui est noté") }
-                if (s.intake?.status != IntakeStatus.TAKEN) {
-                    if (!pickTime) TextButton({ record(app, s, IntakeStatus.TAKEN, context); onClose() }) { Text("Pris maintenant") }
-                    TextButton({
-                        if (!pickTime) pickTime = true
-                        else { record(app, s, IntakeStatus.TAKEN, context, day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()); onClose() }
-                    }) { Text(if (pickTime) "Enregistrer l'heure" else "Pris à une autre heure") }
-                }
-                if (s.intake == null) TextButton({ record(app, s, IntakeStatus.SKIPPED, context); onClose() }) { Text("Sauter cette prise") }
-                TextButton({ onClose(); nav.push(Route.TreatmentView(s.treatment.id)) }) { Text("Voir le traitement") }
+            if (s.intake?.status != IntakeStatus.TAKEN) {
+                if (!pickTime) TextButton({ record(app, s, IntakeStatus.TAKEN, context); onClose() }) { Text("Pris maintenant") }
+                else TextButton({ record(app, s, IntakeStatus.TAKEN, context, day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()); onClose() }) { Text("Enregistrer l'heure") }
             }
         },
-        dismissButton = { TextButton(onClose) { Text("Fermer") } },
     )
+}
+
+/** La semaine du jour affiché : toucher un jour pour le voir, les flèches changent de semaine (jusqu'à 7 jours à l'avance). */
+@Composable
+private fun WeekStrip(day: LocalDate, today: LocalDate, go: (LocalDate) -> Unit) {
+    val c = Palette.colors
+    val last = today.plusDays(7)
+    val monday = day.minusDays(day.dayOfWeek.value - 1L)
+    @Composable
+    fun arrow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, click: () -> Unit) =
+        Box(Modifier.size(28.dp, 48.dp).clip(CircleShape).clickable(on, role = androidx.compose.ui.semantics.Role.Button, onClick = click), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(22.dp), tint = if (on) c.text else c.textSecondary.copy(alpha = .4f))
+        }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        arrow(Icons.Default.ChevronLeft, "Semaine précédente", true) { go(day.minusDays(7)) }
+        for (i in 0L..6L) {
+            val d = monday.plusDays(i)
+            val on = d == day; val ok = !d.isAfter(last)
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).selectable(on, ok, androidx.compose.ui.semantics.Role.Tab) { go(d) }
+                .clearAndSetSemantics { contentDescription = Fmt.dayLong(d); selected = on; if (ok) onClick { go(d); true } else disabled() },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("LMMJVSD"[i.toInt()].toString(), style = MaterialTheme.typography.labelSmall, color = if (d == today) c.accent else c.textSecondary)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.padding(bottom = 4.dp).size(38.dp).clip(CircleShape).background(if (on) (if (d == today) c.accent else c.text) else if (ok) c.card else androidx.compose.ui.graphics.Color.Transparent), contentAlignment = Alignment.Center) {
+                    Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelLarge, color = when { on -> if (d == today) c.onAccent else c.background; !ok -> c.textSecondary.copy(alpha = .5f); d == today -> c.accent; else -> c.text })
+                }
+            }
+        }
+        arrow(Icons.Default.ChevronRight, "Semaine suivante", day.isBefore(last)) { go(minOf(day.plusDays(7), last)) }
+    }
 }
 
 @Composable
@@ -352,7 +384,7 @@ fun AlertRow(a: Alert) {
     val app = LocalApp.current
     val tint = when (a.level) { Alert.Level.URGENT -> c.bad; Alert.Level.WARN -> c.warn; Alert.Level.INFO -> c.accent }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+        Modifier.fillMaxWidth().clickable {
             when (val t = a.target) {
                 is Alert.Target.Treatment -> nav.push(Route.TreatmentView(t.id))
                 Alert.Target.Pharmacy -> nav.push(Route.Pharmacy)
@@ -360,10 +392,10 @@ fun AlertRow(a: Alert) {
                 is Alert.Target.Prevention -> { app.prefs.setPerson(t.personId); nav.push(Route.PreventionView) }
                 is Alert.Target.Visit -> nav.push(Route.VisitView(t.id))
             }
-        }.padding(vertical = 8.dp),
+        }.rowPad(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(tint))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(mark(tint)))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(a.title, style = MaterialTheme.typography.bodyLarge, color = c.text, fontWeight = FontWeight.Medium)

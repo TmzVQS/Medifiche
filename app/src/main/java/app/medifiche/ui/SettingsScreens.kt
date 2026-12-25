@@ -34,12 +34,9 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,24 +71,24 @@ fun SettingsScreen(padding: PaddingValues) {
     var wipe by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MvCard {
+        MvList {
             RowItem(Page.REMINDERS.title, "Heures de rappel, stock, péremptions, vaccins", Icons.Default.NotificationsActive, onClick = { nav.push(Route.Sub(Page.REMINDERS)) })
-            RowItem(Page.CARE.title, if (app.prefs.careOn) "SMS à ${app.prefs.careName.ifBlank { app.prefs.carePhone }}" else "Un SMS si une prise importante est oubliée", Icons.Default.Sms, onClick = { nav.push(Route.Sub(Page.CARE)) })
-            RowItem(Page.HEALTH.title, if (app.prefs.healthOn) "Importe la tension, le poids, le sommeil…" else "Reprendre les mesures d'une montre ou d'une balance", Icons.Default.MonitorHeart, onClick = { nav.push(Route.Sub(Page.HEALTH)) })
+            RowItem(Page.CARE.title, if (app.prefs.careOn) "SMS à ${app.prefs.careName.ifBlank { app.prefs.carePhone }}" else "Un SMS si une prise importante est oubliée", Icons.Default.Sms, Tints.green, onClick = { nav.push(Route.Sub(Page.CARE)) })
+            RowItem(Page.HEALTH.title, if (app.prefs.healthOn) "Importe la tension, le poids, le sommeil…" else "Reprendre les mesures d'une montre ou d'une balance", Icons.Default.MonitorHeart, Tints.pink, onClick = { nav.push(Route.Sub(Page.HEALTH)) })
             RowItem(Page.DRUG_BASE.title, if (app.bdpm.installed) "${app.prefs.bdpmCount} médicaments, à jour du ${Fmt.date(Instant.ofEpochMilli(app.prefs.bdpmDate).atZone(ZoneId.systemDefault()).toLocalDate())}" else "Pas encore téléchargée",
                 Icons.Default.Medication, onClick = { nav.push(Route.Sub(Page.DRUG_BASE)) })
             RowItem(Page.EMERGENCY.title, if (app.prefs.emergencyOnLock) "Visible sur l'écran verrouillé" else "QR code, écran verrouillé", Icons.Default.WarningAmber, c.bad,
                 onClick = { nav.push(Route.Emergency) })
         }
-        MvCard {
+        MvList {
             RowItem(Page.BACKUP.title, app.backup.state.value.last.takeIf { it > 0 }?.let { "Dernière : ${backupAgo(it)}" } ?: "Aucune sauvegarde pour l'instant",
-                Icons.Default.Backup, onClick = { nav.push(Route.Sub(Page.BACKUP)) })
-            RowItem(Page.LOCK.title, if (app.prefs.lockApp) "Empreinte ou code demandé" else "Désactivé", Icons.Default.Lock, onClick = { nav.push(Route.Sub(Page.LOCK)) })
-            RowItem(Page.APPEARANCE.title, null, Icons.Default.Palette, onClick = { nav.push(Route.Sub(Page.APPEARANCE)) })
+                Icons.Default.Backup, Tints.blue, onClick = { nav.push(Route.Sub(Page.BACKUP)) })
+            RowItem(Page.LOCK.title, if (app.prefs.lockApp) "Empreinte ou code demandé" else "Désactivé", Icons.Default.Lock, Tints.gray, onClick = { nav.push(Route.Sub(Page.LOCK)) })
+            RowItem(Page.APPEARANCE.title, null, Icons.Default.Palette, Tints.violet, onClick = { nav.push(Route.Sub(Page.APPEARANCE)) })
         }
-        MvCard {
-            RowItem(Page.UPDATES.title, "Version ${BuildConfig.VERSION_NAME}", Icons.Default.SystemUpdate, onClick = { nav.push(Route.Sub(Page.UPDATES)) })
-            RowItem(Page.ABOUT.title, null, Icons.Default.Info, onClick = { nav.push(Route.Sub(Page.ABOUT)) })
+        MvList {
+            RowItem(Page.UPDATES.title, "Version ${BuildConfig.VERSION_NAME}", Icons.Default.SystemUpdate, Tints.teal, onClick = { nav.push(Route.Sub(Page.UPDATES)) })
+            RowItem(Page.ABOUT.title, null, Icons.Default.Info, Tints.gray, onClick = { nav.push(Route.Sub(Page.ABOUT)) })
         }
         SecondaryButton("Effacer toutes les données", { wipe = true }, icon = Icons.Default.DeleteForever, color = c.bad)
     }
@@ -179,8 +176,8 @@ private fun RemindersPage() {
             }
         }
     }
-    MvCard {
-        Text("Alertes (une fois par jour)", style = MaterialTheme.typography.titleMedium, color = c.text)
+    SectionTitle("Alertes (une fois par jour)")
+    MvList(inset = 16.dp) {
         SwitchRow("Stock bas et ordonnance à renouveler", null, stock) { stock = it; p.stockAlerts = it }
         SwitchRow("Médicaments bientôt périmés", null, expiry) { expiry = it; p.expiryAlerts = it }
         SwitchRow("Rappels de vaccins", null, vacc) { vacc = it; p.vaccineAlerts = it }
@@ -245,11 +242,7 @@ private fun LockPage() {
 private fun AppearancePage() {
     val app = LocalApp.current
     val theme by app.prefs.theme.collectAsState()
-    MvCard {
-        Text("Thème", style = MaterialTheme.typography.titleMedium, color = Palette.colors.text)
-        Spacer(Modifier.height(8.dp))
-        ChipFlow { listOf(0 to "Comme le téléphone", 1 to "Clair", 2 to "Sombre").forEach { (v, l) -> Chip(l, theme == v, { app.prefs.setTheme(v) }) } }
-    }
+    Choices(listOf(0 to "Comme le téléphone", 1 to "Clair", 2 to "Sombre"), theme) { app.prefs.setTheme(it) }
 }
 
 @Composable
@@ -413,18 +406,18 @@ private fun BackupPage() {
         SecondaryButton("Choisir une sauvegarde…", { pickFile.launch(arrayOf("*/*")) })
     }
     busy?.let { MvCard { Text(it, color = c.text); LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent) } }
-    note?.let { n -> AlertDialog(onDismissRequest = { note = null }, text = { Text(n) }, confirmButton = { TextButton({ note = null }) { Text("OK") } }) }
+    note?.let { n -> Ask(onDismissRequest = { note = null }, title = { Text("Sauvegarde") }, text = { Text(n) }, confirmButton = { TextButton({ note = null }) { Text("OK") } }) }
     restoreUri?.let { uri ->
         var running by remember { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { if (!running) restoreUri = null },
+            onDismissRequest = { if (!running) restoreUri = null }, locked = running,
             title = { Text("Restaurer cette sauvegarde ?") },
             text = {
                 Column {
                     Text("Les données actuelles de Médifiche seront remplacées.")
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(restorePw, { restorePw = it }, label = { Text("Mot de passe de la sauvegarde") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                     if (running) LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent)
                 }
             },
