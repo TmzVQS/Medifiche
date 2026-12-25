@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -111,7 +112,7 @@ fun FloatingTabs(current: Tab, source: GraphicsLayer, modifier: Modifier = Modif
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(t.icon, null, Modifier.size(24.dp), tint = fg)
                 BasicText(t.label, Modifier.height(15.dp), maxLines = 1, softWrap = false, style = TextStyle(color = fg, fontWeight = FontWeight.SemiBold),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = .5.sp))
+                    autoSize = TextAutoSize.StepBased(minFontSize = (7f / LocalDensity.current.fontScale.coerceAtLeast(1f)).sp, maxFontSize = 11.sp, stepSize = .5.sp))
             }
         }
     }

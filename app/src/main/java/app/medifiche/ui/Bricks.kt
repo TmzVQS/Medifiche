@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -270,9 +271,13 @@ fun Ask(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, tit
                 if (text != null) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(top = 8.dp)) {
                     CompositionLocalProvider(LocalContentColor provides c.onSurfaceVariant, LocalTextStyle provides MaterialTheme.typography.bodyMedium) { Box(Modifier.fillMaxWidth().heightIn(max = 3000.dp)) { text() } }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (dismissButton != null) CompositionLocalProvider(LocalActions provides Actions.ALERT_CANCEL) { Box(Modifier.weight(1f)) { dismissButton() } }
-                    CompositionLocalProvider(LocalActions provides if (danger) Actions.ALERT_DANGER else Actions.ALERT) { Box(Modifier.weight(1f)) { confirmButton() } }
+                val cancel: (@Composable () -> Unit)? = dismissButton?.let { b -> { CompositionLocalProvider(LocalActions provides Actions.ALERT_CANCEL) { b() } } }
+                val act: @Composable () -> Unit = { CompositionLocalProvider(LocalActions provides if (danger) Actions.ALERT_DANGER else Actions.ALERT) { confirmButton() } }
+                // Gros texte : l'un sous l'autre, sinon « Supprimer » serait coupé en deux
+                if (LocalDensity.current.fontScale >= 1.3f) Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { act(); cancel?.invoke() }
+                else Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (cancel != null) Box(Modifier.weight(1f)) { cancel() }
+                    Box(Modifier.weight(1f)) { act() }
                 }
             }
         }

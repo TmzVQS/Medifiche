@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -487,13 +488,13 @@ fun Confirm(title: String, text: String, confirm: String, danger: Boolean = true
 
 /** Petite saisie de texte dans une feuille. */
 @Composable
-fun TextPrompt(title: String, initial: String, number: Boolean = false, hint: String? = null, onResult: (String?) -> Unit) {
+fun TextPrompt(title: String, initial: String, number: Boolean = false, hint: String? = null, label: String = title, ok: String = "OK", onResult: (String?) -> Unit) {
     var v by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = { onResult(null) },
         title = { Text(title) },
-        text = { Column { if (hint != null) { Text(hint, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)) }; Field(v, { v = it }, title, number = number) } },
-        confirmButton = { TextButton({ onResult(v) }) { Text("OK") } },
+        text = { Column { if (hint != null) { Text(hint, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(8.dp)) }; Field(v, { v = it }, label, number = number) } },
+        confirmButton = { TextButton({ onResult(v) }) { Text(ok) } },
         dismissButton = { TextButton({ onResult(null) }) { Text("Annuler") } },
     )
 }
@@ -512,8 +513,10 @@ fun EmptyHint(title: String, text: String, icon: ImageVector? = null) {
 /** Pastille ronde avec l'initiale d'une personne. */
 @Composable
 fun Avatar(p: Person, size: Int = 40) {
+    // Taille liée au rond, pas au réglage de texte : l'initiale doit rester entière (elle dit de qui il s'agit)
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.42f).dp.toSp() }
     Box(Modifier.size(size.dp).clip(CircleShape).background(personColor(p)), contentAlignment = Alignment.Center) {
-        Text(p.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * 0.42f).sp)
+        Text(p.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = px, lineHeight = px * 1.2f)
     }
 }
 
@@ -522,10 +525,10 @@ fun personColor(p: Person) = Color(personColors[((if (p.color != 0) p.color else
 
 /** Bouton rond « coché » pour une prise (48 dp à toucher). */
 @Composable
-fun CheckCircle(checked: Boolean, color: Color, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+fun CheckCircle(checked: Boolean, color: Color, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(if (checked) color else Color.Transparent).border(2.dp, if (checked) color else MaterialTheme.colorScheme.outline, CircleShape),
-            contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Default.Check, "Pris", tint = if (Palette.colors.isDark) Color.Black else Color.White, modifier = Modifier.size(22.dp)) }
+            contentAlignment = Alignment.Center) { if (checked) Icon(Icons.Default.Check, null, tint = if (Palette.colors.isDark) Color.Black else Color.White, modifier = Modifier.size(22.dp)) }
     }
 }
 

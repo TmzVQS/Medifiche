@@ -276,7 +276,7 @@ fun TreatmentScreen(id: Long, padding: PaddingValues) {
     removing?.let { gone ->
         Confirm("Retirer cette prise ?", "Elle sera effacée de l'historique et le stock sera corrigé.", "Retirer") { ok -> removing = null; if (ok) app.repo.write { undoIntake(gone) } }
     }
-    if (stopping) TextPrompt("Arrêter ${t.name} ?", "", hint = "Pourquoi ? (facultatif) Certains traitements ne s'arrêtent pas d'un coup : demandez à votre médecin.") { why ->
+    if (stopping) TextPrompt("Arrêter ${t.name} ?", "", hint = "Certains traitements ne s'arrêtent pas d'un coup : demandez à votre médecin.", label = "Pourquoi ? (facultatif)", ok = "Arrêter") { why ->
         stopping = false
         if (why != null) {
             app.repo.write { saveTracked(t.copy(archived = true, end = minOf(t.end ?: nav.today, nav.today)), why.trim()) }

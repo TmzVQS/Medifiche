@@ -277,7 +277,7 @@ fun HomeScreen(padding: PaddingValues) {
         }
     }
 
-    slotMenu?.let { s -> SlotDialog(s, day) { slotMenu = null } }
+    slotMenu?.let { s -> SlotDialog(s, day, if (many) d.persons.firstOrNull { it.id == s.treatment.personId } else null) { slotMenu = null } }
 }
 
 /** Heure de la prise notée : maintenant, ou midi si l'on note pour un autre jour. */
@@ -312,12 +312,12 @@ private fun SlotRow(s: DoseSlot, late: Boolean, person: Person?, onMenu: () -> U
                 color = if (late) c.warn else c.textSecondary)
         }
         if (skipped) Icon(Icons.Default.Block, "Sauté", tint = c.textSecondary, modifier = Modifier.padding(12.dp))
-        else CheckCircle(taken, c.good, onCheck)
+        else CheckCircle(taken, c.good, "${s.treatment.name}${person?.let { " (${it.name})" } ?: ""} : " + if (taken) "pris, modifier" else "noter comme pris", onCheck)
     }
 }
 
 @Composable
-private fun SlotDialog(s: DoseSlot, day: LocalDate, onClose: () -> Unit) {
+private fun SlotDialog(s: DoseSlot, day: LocalDate, person: Person?, onClose: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val context = LocalContext.current
@@ -328,7 +328,7 @@ private fun SlotDialog(s: DoseSlot, day: LocalDate, onClose: () -> Unit) {
         title = { Text(s.treatment.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${Fmt.units(s.dose.qty, s.treatment.unit)} prévu à ${Fmt.time(s.at.toLocalTime())}")
+                Text("${Fmt.units(s.dose.qty, s.treatment.unit)} prévu à ${Fmt.time(s.at.toLocalTime())}" + (person?.let { " pour ${it.name}" } ?: ""))
                 if (pickTime) TimeField("Pris à", time, { time = it }, Modifier.fillMaxWidth())
                 MvList {
                     if (s.intake != null) RowItem("Annuler ce qui est noté", null, Icons.AutoMirrored.Filled.Undo, Tints.gray) { app.repo.write { undoIntake(s.intake.id) }; onClose() }
