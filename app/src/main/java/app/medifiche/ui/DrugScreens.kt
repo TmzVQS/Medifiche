@@ -183,7 +183,8 @@ fun DrugBaseCard() {
             Column(Modifier.weight(1f)) {
                 Text(if (app.bdpm.installed) "Mettre à jour la liste des médicaments" else "Télécharger la liste des médicaments",
                     style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text("À faire une seule fois (environ 10 Mo), pour reconnaître les noms et les boîtes. Ensuite, tout fonctionne sans Internet.",
+                Text(if (app.bdpm.installed) "Elle se met à jour toute seule une fois par mois, en Wi-Fi. Vous pouvez aussi le faire maintenant (environ 10 Mo)."
+                    else "Environ 10 Mo, pour reconnaître les noms et les boîtes. Ensuite, tout fonctionne sans Internet.",
                     style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
@@ -192,7 +193,7 @@ fun DrugBaseCard() {
             Text(st.step, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent)
         } else {
-            PrimaryButton("Télécharger", { scope.launch { app.bdpm.download() } })
+            PrimaryButton(if (app.bdpm.installed) "Mettre à jour la liste" else "Télécharger", { scope.launch { app.bdpm.download() } })
             if (st.error.isNotEmpty()) Text(st.error, color = c.bad, style = MaterialTheme.typography.bodySmall)
         }
     }

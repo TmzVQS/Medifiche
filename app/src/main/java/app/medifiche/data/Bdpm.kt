@@ -140,9 +140,9 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
     }
 
     /** Télécharge (ou met à jour) la base. */
-    suspend fun download(): Boolean = withContext(Dispatchers.IO) {
-        if (_state.value.running) return@withContext false
-        _state.value = State(true, "Téléchargement des médicaments…")
+    suspend fun download(quiet: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        val before = _state.value
+        if (before.running || !_state.compareAndSet(before, State(true, "Téléchargement des médicaments…"))) return@withContext false
         try {
             val drugs = fetch("CIS_bdpm.txt")
             _state.value = State(true, "Téléchargement des boîtes…")
@@ -150,7 +150,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             _state.value = State(true, "Téléchargement des compositions…")
             val compo = fetch("CIS_COMPO_bdpm.txt")
             _state.value = State(true, "Préparation…")
-            val n = import(drugs, boxes, compo, atLeast = 1000)
+            val n = import(drugs, boxes, compo, atLeast = maxOf(1000, prefs.bdpmCount * 8 / 10))
             prefs.bdpmCount = n
             prefs.bdpmDate = System.currentTimeMillis()
             _state.value = State(true, "Ruptures, génériques et informations de sécurité…")
@@ -160,13 +160,25 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             _state.value = State()
             true
         } catch (t: Throwable) {
-            _state.value = State(error = when (t) {
+            Log.w("Medifiche", "base des médicaments", t)
+            // Mise à jour automatique : l'ancienne liste reste, il n'y a rien à signaler
+            _state.value = if (quiet) State() else State(error = when (t) {
                 is java.net.UnknownHostException -> "Pas de connexion Internet."
                 is java.net.SocketTimeoutException -> "Le site de la base des médicaments ne répond pas. Réessayez plus tard."
                 else -> t.message ?: "Erreur inconnue."
             })
             false
         }
+    }
+
+    /** Met à jour la liste elle-même une fois par mois, seulement en Wi-Fi (environ 10 Mo). L'ancienne sert tant que la nouvelle n'est pas complète. */
+    suspend fun listIfDue(): Boolean {
+        val now = System.currentTimeMillis()
+        if (!installed || !prefs.newsAuto || !listDue(now, prefs.bdpmDate, prefs.bdpmTry)) return false
+        val net = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (net == null || net.activeNetwork == null || net.isActiveNetworkMetered) return false
+        prefs.bdpmTry = now
+        return download(quiet = true)
     }
 
     /** Ruptures et informations de sécurité (moins de 3 Mo) : elles changent chaque semaine, le reste non. */
@@ -282,7 +294,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
 
     internal fun import(drugs: String, boxes: String, compo: String, atLeast: Int = 0): Int {
         val db = helper.writableDatabase
-        var n = 0
+        var n = 0; var b = 0
         db.beginTransaction()
         try {
             db.delete("drugs", null, null); db.delete("boxes", null, null); db.delete("compo", null, null)
@@ -301,7 +313,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
                 if (f.size < 7 || f[6].isBlank()) continue
                 cv.clear()
                 cv.put("cip13", f[6].trim()); cv.put("cip7", f[1].trim()); cv.put("cis", f[0].trim()); cv.put("label", f[2].trim())
-                db.insertWithOnConflict("boxes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                db.insertWithOnConflict("boxes", null, cv, SQLiteDatabase.CONFLICT_REPLACE); b++
             }
             for (line in compo.lineSequence()) {
                 val f = line.split('\t')
@@ -312,7 +324,7 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
             }
             fillSubstances(db)
             // Réponse tronquée du site : on garde la base précédente
-            if (n < atLeast) throw IOException("Base incomplète ($n médicaments).")
+            if (n < atLeast || b < atLeast) throw IOException("Base incomplète ($n médicaments, $b boîtes).")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return n
@@ -397,6 +409,9 @@ class Bdpm(private val context: Context, private val prefs: Prefs) {
     }
 
     companion object {
+        /** Liste de plus de 30 jours (ou date dans le futur : horloge changée), et pas d'essai depuis un jour. */
+        internal fun listDue(now: Long, date: Long, tried: Long): Boolean = now - date !in 0 until 30 * DAY && now - tried !in 0 until DAY
+
         private const val BASE = "https://base-donnees-publique.medicaments.gouv.fr/download/file/"
 
         private const val INFO_URL = "https://base-donnees-publique.medicaments.gouv.fr/download/CIS_InfoImportantes.txt"

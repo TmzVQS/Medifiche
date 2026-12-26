@@ -20,7 +20,7 @@ rendez-vous, ou vous la lui montrez sur le téléphone pendant la consultation.
 - Traitements « si besoin » avec un maximum par jour.
 - Suivi du stock : vous êtes prévenu avant la fin de la boîte et avant la fin de l'ordonnance.
 - **Scan de la boîte** : le petit code carré (Datamatrix) donne le médicament exact, le lot et la date de péremption. Si le carré ne se lit pas, l'appli lit les écritures à côté (PC, Lot, EXP) et vous les fait vérifier. La recherche par nom marche aussi.
-- La base publique des médicaments (ANSM, environ 16 000 médicaments) se télécharge une seule fois. Ensuite la recherche et le scan fonctionnent sans Internet.
+- La base publique des médicaments (ANSM, environ 16 000 médicaments) se télécharge une fois, puis se met à jour toute seule chaque mois en Wi-Fi. La recherche et le scan fonctionnent sans Internet.
 - Lien direct vers la notice officielle.
 
 - **Effet du traitement** : chaque début, changement de dose ou arrêt est daté. Deux semaines plus tard, Médifiche demande si ça va mieux et s'il y a un effet gênant. Lien direct vers la déclaration officielle d'un effet indésirable.

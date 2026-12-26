@@ -57,6 +57,7 @@ class Prefs(context: Context, name: String = "medifiche") {
 
     // --- Base des médicaments ---
     var bdpmDate by long("bdpm_date", 0L)
+    var bdpmTry by long("bdpm_try", 0L)
     var bdpmCount by int("bdpm_count", 0)
 
     /** Ruptures et informations de sécurité : dernière mise à jour, dernier essai, automatique ou non. */

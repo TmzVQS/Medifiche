@@ -67,6 +67,7 @@ class MedificheApp : Application() {
             health.ifDue()
             // Prévenir l'écran seulement si de nouvelles informations sont arrivées
             if (bdpm.newsIfDue()) repo.changed()
+            if (bdpm.listIfDue()) repo.changed()
         }
     }
 

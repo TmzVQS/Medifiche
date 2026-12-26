@@ -23,6 +23,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.datamatrix.DataMatrixWriter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -85,6 +86,15 @@ class LogicTest {
         assertEquals(LocalDate.of(2028, 8, 31), c.expiry)
         assertEquals("AB12", c.lot)
         assertEquals("SER1", c.serial)
+    }
+
+    @Test fun drugListOnceAMonth() {
+        val day = 86_400_000L; val now = 1000 * day
+        assertTrue(app.medifiche.data.Bdpm.listDue(now, now - 31 * day, 0))
+        assertFalse(app.medifiche.data.Bdpm.listDue(now, now - 29 * day, 0))
+        // Échec il y a deux heures : pas de nouvel essai avant le lendemain
+        assertFalse(app.medifiche.data.Bdpm.listDue(now, now - 40 * day, now - day / 12))
+        assertTrue(app.medifiche.data.Bdpm.listDue(now, now + 5 * day, 0))
     }
 
     @Test fun occurrencesAndStock() {

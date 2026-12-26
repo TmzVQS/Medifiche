@@ -183,6 +183,15 @@ class NewFeaturesTest {
         runBlocking { if (!app.bdpm.installed) app.bdpm.download() }
         assertTrue("base : ${app.bdpm.state.value}", app.bdpm.installed)
         assertTrue("nouvelles", runBlocking { app.bdpm.newsIfDue(force = true) })
+        // Liste vieille de 40 jours : renouvelée toute seule ; à jour : non
+        app.prefs.bdpmDate = System.currentTimeMillis() - 40L * 86_400_000; app.prefs.bdpmTry = 0
+        val metered = app.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
+        assertEquals(!metered, runBlocking { app.bdpm.listIfDue() })
+        assertFalse(runBlocking { app.bdpm.listIfDue() })
+        android.util.Log.i("BoxReadTest", "liste : ${app.prefs.bdpmCount} médicaments, facturé à l'usage : $metered")
+        // Boîtes manquantes dans la réponse du site : tout est refusé, l'ancienne liste reste
+        assertTrue(runCatching { app.bdpm.import((1..1500).joinToString("\n") { "$it\tX\tc\to\ta\tb\tCommercialisée" }, "", "", atLeast = 1000) }.isFailure)
+        assertNotNull(app.bdpm.byBox(BoxCode(cip13 = "3400949497294")))
         val doli = app.bdpm.search("DOLIPRANE 1000 mg, comprimé").first()
         assertNotNull(app.bdpm.byCis(doli.cis))
         val levo = app.bdpm.search("LEVOTHYROX 75").first()

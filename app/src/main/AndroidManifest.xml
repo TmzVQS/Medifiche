@@ -3,6 +3,8 @@
 
     <!-- Base publique des médicaments, notices, mises à jour -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Savoir si le réseau est du Wi-Fi avant de renouveler la liste des médicaments -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Installer les mises à jour de Médifiche téléchargées depuis GitHub -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Rappels de prise -->

@@ -217,8 +217,8 @@ private fun DrugBasePage() {
             else "Pas encore téléchargée.", color = c.text)
         if (app.bdpm.installed) {
             Text(if (app.prefs.newsDate > 0) "Ruptures et informations de sécurité : ${backupAgo(app.prefs.newsDate)}" else "Ruptures et informations de sécurité : pas encore téléchargées.", color = c.text)
-            SwitchRow("Les garder à jour", "Le fichier complet est téléchargé tous les 3 jours : personne ne sait quels médicaments vous prenez", auto) { auto = it; app.prefs.newsAuto = it }
-            TextButton({ scope.launch { busy = true; val ok = app.bdpm.newsIfDue(force = true); if (ok) app.repo.changed(); busy = false; nav.toast = if (ok) "Informations à jour" else "Téléchargement impossible" } }, enabled = !busy) { Text(if (busy) "Téléchargement…" else "Mettre à jour maintenant", color = c.accent) }
+            SwitchRow("Tout garder à jour", "Ruptures et sécurité tous les 3 jours, liste des médicaments une fois par mois en Wi-Fi. Les fichiers sont téléchargés en entier : personne ne sait quels médicaments vous prenez", auto) { auto = it; app.prefs.newsAuto = it }
+            TextButton({ scope.launch { busy = true; val ok = app.bdpm.newsIfDue(force = true); if (ok) app.repo.changed(); busy = false; nav.toast = if (ok) "Informations à jour" else "Téléchargement impossible" } }, enabled = !busy) { Text(if (busy) "Téléchargement…" else "Mettre à jour les ruptures maintenant", color = c.accent) }
         }
     }
     DrugBaseCard()

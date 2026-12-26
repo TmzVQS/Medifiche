@@ -317,6 +317,8 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         Moments.sync(applicationContext)
         runCatching { Documents.prune(applicationContext, app.db) }
         (applicationContext as MedificheApp).backup.autoIfDue()
+        // En dernier : le plus long, rien d'autre ne doit l'attendre
+        if (app.bdpm.listIfDue()) app.repo.changed()
         return Result.success()
     }
 }
