@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         val app = application as MedificheApp
         app.updater.onAppVisible()
         app.onVisible()
+        app.labs.resume()
         nav.tick()
         // Verrouillage après 2 minutes hors de l'appli ; s'il vient d'être activé, on ne coupe pas la personne qui l'utilise
         if (!app.prefs.lockApp) nav.unlocked = true
@@ -172,6 +173,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         (application as MedificheApp).updater.onAppHidden()
+        // Pas pour une rotation : l'écran revient aussitôt
+        if (!isChangingConfigurations) (application as MedificheApp).labs.pause()
         nav.lastHidden = SystemClock.elapsedRealtime()
         super.onStop()
     }

@@ -31,7 +31,8 @@ class SquareTest {
         }
     }
 
-    private fun cip(g: ByteArray) = SquareReader().read(g, 1600, 1600, 1200, 960)?.let { Gs1.parse(it)?.cip13 }
+    /** Comme la caméra : quelques images de suite, un tour complet au plus. */
+    private fun cip(g: ByteArray): String? { val r = SquareReader(); return (0 until SquareReader.ROUNDS).firstNotNullOfOrNull { r.read(g, 1600, 1600, 1200, 960) }?.let { Gs1.parse(it)?.cip13 } }
 
     @Test fun squareAnywhereInTheFrame() {
         val missed = ArrayList<String>(); var n = 0
@@ -45,6 +46,13 @@ class SquareTest {
         val ok = listOf(0 to 0, -200 to 60).flatMap { (x, y) -> listOf(5.0, 7.0, 9.0).map { cip(photo(x, y, it, 3.0, true)) } }
         println("pointillés : $ok")
         assertTrue("$ok", ok.count { it == "3400949497294" } >= 4)
+    }
+
+    /** Un code-barres simple (anciennes boîtes) reste lu. */
+    @Test fun oldBarcode() {
+        val e = com.google.zxing.oned.EAN13Writer().encode("3400949497294", BarcodeFormat.EAN_13, 0, 0)
+        val g = ByteArray(1600 * 1200) { i -> val x = (i % 1600 - 500) / 5; val y = i / 1600; if (y in 500..700 && x in 0 until e.width && i % 1600 >= 500 && e[x, 0]) 40 else -40 }
+        assertEquals("3400949497294", cip(g))
     }
 
     @Test fun plainPictureIsQuick() {

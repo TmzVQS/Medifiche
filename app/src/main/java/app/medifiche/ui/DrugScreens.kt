@@ -283,6 +283,8 @@ fun ScanScreen(r: Route.Scan) {
     var camera by remember { mutableStateOf<Camera?>(null) }
     var hint by remember { mutableStateOf("Visez le petit carré noir et blanc, ou les lignes PC, SN, Lot, EXP à côté") }
     val done = remember { AtomicBoolean(false) }
+    // Oublié sur cet écran, ou tout est lu : la caméra s'éteint (batterie, chauffe)
+    var paused by remember { mutableStateOf(false) }
     // Lu dans les écritures : montré, jamais retenu sans que la personne ait comparé avec la boîte
     var written by remember { mutableStateOf<BoxCode?>(null) }
     val drug by load(written?.cip13) { written?.takeIf { it.cip13.isNotEmpty() }?.let { bdpm.byBox(it) } }
@@ -293,6 +295,9 @@ fun ScanScreen(r: Route.Scan) {
         torch = false // la lampe s'éteint avec l'appareil photo quand on quitte l'appli
         onPauseOrDispose { }
     }
+    val complete = written?.let { it.cip13.isNotEmpty() && it.lot.isNotEmpty() && it.expiry != null } == true
+    val filming = granted && !paused && !manual && !complete
+    LaunchedEffect(filming) { torch = false; if (!filming) camera = null else { delay(60_000); paused = true } }
     LaunchedEffect(granted) { if (granted) { delay(9000); if (!done.get()) hint = "Le carré ne se lit pas ? Tenez les lignes PC, Lot et EXP à l'endroit dans le cadre, bien éclairées" } }
 
     fun found(code: BoxCode) {
@@ -305,7 +310,7 @@ fun ScanScreen(r: Route.Scan) {
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (granted) {
+        if (filming) {
             CameraPreview(onCamera = { camera = it }, onWritten = { if (!done.get()) written = it }) { text ->
                 Gs1.parse(text)?.takeIf { !it.isEmpty || it.expiry != null }?.let { code -> found(code) }
             }
@@ -318,6 +323,12 @@ fun ScanScreen(r: Route.Scan) {
                 drawRect(Color.Black.copy(alpha = 0.45f))
                 drawRoundRect(Color.Transparent, tl, s, CornerRadius(28f), blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
                 drawRoundRect(Color.White, tl, s, CornerRadius(28f), style = Stroke(5f))
+            }
+        } else if (granted) {
+            if (paused && !manual && !complete) Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Caméra en pause pour économiser la batterie", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(16.dp))
+                PrimaryButton("Reprendre", { paused = false })
             }
         } else {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -350,6 +361,7 @@ fun ScanScreen(r: Route.Scan) {
                     }
                     Text("Comparez avec la boîte avant de continuer.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(vertical = 6.dp))
                     PrimaryButton("C'est bien ça", { found(w) })
+                    if (complete) { Spacer(Modifier.height(8.dp)); SecondaryButton("Relire la boîte", { written = null; paused = false }) }
                 }
                 Spacer(Modifier.height(10.dp))
             } else Text(hint, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
@@ -379,6 +391,7 @@ private fun CameraPreview(onCamera: (Camera) -> Unit, onWritten: (BoxCode) -> Un
     val boxReader = remember { BoxReader(context.applicationContext) }
     val votes = remember { BoxVotes() }
     val reading = remember { AtomicBoolean(false) }
+    val nextText = remember { java.util.concurrent.atomic.AtomicLong(0) }
     val reader = remember { SquareReader() }
     val main = remember { ContextCompat.getMainExecutor(context) }
     DisposableEffect(Unit) { onDispose { executor.shutdown(); runCatching { textExecutor.execute { boxReader.close() } }; textExecutor.shutdown(); runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
@@ -393,12 +406,14 @@ private fun CameraPreview(onCamera: (Camera) -> Unit, onWritten: (BoxCode) -> Un
                 .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(ResolutionStrategy(android.util.Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            var last = 0L; var lastText = android.os.SystemClock.elapsedRealtime()
+            var last = 0L
+            // Le carré d'abord : il se lit d'habitude tout de suite, les écritures attendent un peu
+            nextText.set(android.os.SystemClock.elapsedRealtime() + 1500)
             analysis.setAnalyzer(executor) { img ->
                 try {
-                    // 8 lectures par seconde suffisent pour un code tenu devant l'appareil : 4 fois moins de calcul
+                    // 5 lectures par seconde suffisent pour un code tenu devant l'appareil
                     val t = android.os.SystemClock.elapsedRealtime()
-                    if (t - last < 120) return@setAnalyzer
+                    if (t - last < 190) return@setAnalyzer
                     last = t
                     val plane = img.planes[0]
                     val buf = plane.buffer
@@ -409,16 +424,20 @@ private fun CameraPreview(onCamera: (Camera) -> Unit, onWritten: (BoxCode) -> Un
                     // Zone centrale (là où l'on vise), plus rapide et plus fiable
                     val result = reader.read(data, rowStride, w, h, (minOf(w, h) * 0.8).toInt())
                     if (result != null) main.execute { onText(result) }
-                    else if (t - lastText > 700 && reading.compareAndSet(false, true)) {
-                        lastText = t
+                    else if (t > nextText.get() && reading.compareAndSet(false, true)) {
                         val turn = img.imageInfo.rotationDegrees
                         val short = minOf(w, h)
                         val cw = short * 7 / 10; val ch = short / 2
                         runCatching {
                             val g = BoxReader.upright(data, rowStride, w, h, turn, cw, ch)
                             textExecutor.execute {
+                                val t0 = android.os.SystemClock.elapsedRealtime()
                                 try { val seen = votes.add(boxReader.read(g, cw, ch)); main.execute { onWritten(seen) } }
-                                catch (_: Exception) { } finally { reading.set(false) }
+                                catch (_: Exception) { } finally {
+                                    // Repos deux fois plus long que la lecture : jamais plus d'un tiers du temps, même sur un téléphone lent
+                                    val t1 = android.os.SystemClock.elapsedRealtime()
+                                    nextText.set(t1 + maxOf(500, 2 * (t1 - t0))); reading.set(false)
+                                }
                             }
                         }.onFailure { reading.set(false) }
                     }

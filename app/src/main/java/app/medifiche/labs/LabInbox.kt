@@ -52,24 +52,32 @@ class LabInbox(private val context: Context, private val prefs: Prefs, private v
         _state.value = State()
     }
 
-    fun stop() { job?.cancel(); job = null; _state.update { it.copy(running = false) } }
+    private var halted = false
+    /** L'appli n'est plus à l'écran : lire des pages scannées en arrière-plan viderait la batterie. */
+    fun pause() { if (job?.isActive == true) { stop(); halted = true } }
+    fun resume() { if (halted) scan(resume = true) }
+
+    fun stop() { halted = false; job?.cancel(); job = null; _state.update { it.copy(running = false) } }
 
     /** Lit les documents pas encore traités. [again] : reprend aussi ceux qui avaient été ignorés. */
-    fun scan(again: Boolean = false) {
+    fun scan(again: Boolean = false, resume: Boolean = false) {
         if (!folderSet || job?.isActive == true) return
+        halted = false
         if (again) prefs.labSeen = emptySet()
         val before = last
         job = scope.launch(Dispatchers.IO) {
             // Une lecture interrompue finit d'abord son document : jamais deux dossiers mélangés
             before?.join()
-            _state.value = State(running = true)
+            // Reprise : ce qui est déjà lu et attend une réponse n'est pas relu
+            _state.value = _state.value.let { if (resume) State(running = true, found = it.found, others = it.others) else State(running = true) }
+            val waiting = _state.value.found.map { it.file.stamp }.toSet()
             try {
                 val files = LabReader.list(context, Uri.parse(prefs.labFolder))
                 if (files == null) { _state.value = State(error = "Ce dossier n'est plus accessible : choisissez-le à nouveau.", scannedOnce = true); return@launch }
                 // Documents effacés du dossier : inutile de s'en souvenir
                 val stamps = files.map { it.stamp }.toSet()
                 prefs.labSeen = prefs.labSeen intersect stamps
-                val todo = files.filter { it.stamp !in prefs.labSeen }
+                val todo = files.filter { it.stamp !in prefs.labSeen && it.stamp !in waiting }
                 _state.update { it.copy(total = todo.size) }
                 val people = repo.persons()
                 val known = repo.db.labHashes().toMutableSet()

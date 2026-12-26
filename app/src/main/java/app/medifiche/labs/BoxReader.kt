@@ -13,6 +13,8 @@ class BoxReader(private val context: Context) {
 
     /** [g] : niveaux de gris, déjà à l'endroit ; modifié sur place. */
     fun read(g: ByteArray, w: Int, h: Int): BoxCode? {
+        // Un mur, une table, une image floue : aucune ligne d'écriture à lire
+        if (!hasWriting(g, w, h)) return null
         val a = open() ?: return null
         ImageClean.level(g, w, h)
         // Tour à tour : telle quelle, réduite, puis encre épaissie (les points du jet d'encre se rejoignent en lettres)
@@ -40,6 +42,21 @@ class BoxReader(private val context: Context) {
     fun close() { api?.recycle(); api = null; failed = true }
 
     companion object {
+        /** Assez de petits contrastes nets pour qu'il y ait au moins une ligne de texte ? Bien moins cher que de lire. */
+        internal fun hasWriting(g: ByteArray, w: Int, h: Int): Boolean {
+            var rows = 0
+            for (y in 0 until h step 6) {
+                var edges = 0; var up = 0
+                for (x in 3 until w) {
+                    val d = (g[y * w + x].toInt() and 255) - (g[y * w + x - 3].toInt() and 255)
+                    // Un trait : sombre puis clair ; un simple bord d'ombre ou d'objet ne change que dans un sens
+                    if (d < -25 && up != -1) { up = -1; edges++ } else if (d > 25 && up != 1) { up = 1; edges++ }
+                }
+                if (edges >= 14 && ++rows >= 4) return true
+            }
+            return false
+        }
+
         /** Moyenne des 3 × 3 points voisins ; le bord est laissé tel quel. */
         internal fun smooth(g: ByteArray, w: Int, h: Int): ByteArray {
             val out = g.copyOf()

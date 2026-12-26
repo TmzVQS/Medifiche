@@ -4,7 +4,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.Binarizer
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
-import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
@@ -15,52 +14,59 @@ import com.google.zxing.common.HybridBinarizer
  * de l'image : les zones carrées et très contrastées sont donc repérées d'abord, puis lues une par une.
  */
 class SquareReader {
-    private val reader = MultiFormatReader().apply {
-        setHints(mapOf(
-            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.DATA_MATRIX, BarcodeFormat.EAN_13, BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE),
-            DecodeHintType.TRY_HARDER to true,
-        ))
-    }
+    private val any = reader(listOf(BarcodeFormat.DATA_MATRIX, BarcodeFormat.EAN_13, BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE))
+    /** Sur une zone carrée, chercher aussi des codes-barres dans tous les sens coûterait bien plus que le carré lui-même. */
+    private val square = reader(listOf(BarcodeFormat.DATA_MATRIX, BarcodeFormat.QR_CODE))
+    private var turn = 0
 
-    /** [side] : côté du carré central à regarder. */
+    private fun reader(formats: List<BarcodeFormat>) = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to formats, DecodeHintType.TRY_HARDER to true)) }
+
+    /**
+     * Une image de l'appareil photo. [side] : côté du carré central à regarder. L'essai le plus sûr est fait à chaque image, les autres
+     * tour à tour : [ROUNDS] images les font tous, et chacune coûte peu (tout refaire à chaque image vidait la batterie).
+     */
     fun read(data: ByteArray, stride: Int, w: Int, h: Int, side: Int): String? {
+        val round = turn++ % ROUNDS
         val s = minOf(side, w, h) / 2 * 2
-        val x0 = (w - s) / 2; val y0 = (h - s) / 2
-        val whole = PlanarYUVLuminanceSource(data, stride, h, x0, y0, s, s, false)
-        attempt(whole) { HybridBinarizer(it) }?.let { return it }
-        val g = BoxReader.upright(data, stride, w, h, 0, s, s)
+        val g = ByteArray(s * s)
+        for (y in 0 until s) System.arraycopy(data, ((h - s) / 2 + y) * stride + (w - s) / 2, g, y * s, s)
         for (q in squares(g, s, s)) {
             // Un peu de blanc autour, sans atteindre les écritures voisines
             val m = q.size / 16 + 4
             val x = (q.x - m).coerceAtLeast(0); val y = (q.y - m).coerceAtLeast(0)
             val cw = minOf(s, q.x + q.w + m) - x; val ch = minOf(s, q.y + q.h + m) - y
             val part = PlanarYUVLuminanceSource(g, s, s, x, y, cw, ch, false)
-            attempt(part) { HybridBinarizer(it) }?.let { return it }
-            attempt(part) { GlobalHistogramBinarizer(it) }?.let { return it }
+            attempt(square, HybridBinarizer(part))?.let { return it }
             // Remis à une taille connue : trop petit, il est agrandi ; en pointillés (jet d'encre), les points se rejoignent
-            val soft = BoxReader.smooth(g.cut(s, x, y, cw, ch), cw, ch)
-            for (size in SIZES) {
-                val k = size.toFloat() / q.size
-                val rw = (cw * k).toInt(); val rh = (ch * k).toInt()
-                val r = PlanarYUVLuminanceSource(resize(if (k > 1) g.cut(s, x, y, cw, ch) else soft, cw, ch, rw, rh), rw, rh, 0, 0, rw, rh, false)
-                attempt(r) { GlobalHistogramBinarizer(it) }?.let { return it }
-                attempt(r) { HybridBinarizer(it) }?.let { return it }
+            val size = SIZES[round % SIZES.size]
+            val k = size.toFloat() / q.size
+            val rw = (cw * k).toInt(); val rh = (ch * k).toInt()
+            val cut = ByteArray(cw * ch) { g[(y + it / cw) * s + x + it % cw] }
+            val r = PlanarYUVLuminanceSource(resize(if (k > 1) cut else BoxReader.smooth(cut, cw, ch), cw, ch, rw, rh), rw, rh, 0, 0, rw, rh, false)
+            attempt(square, if (round < SIZES.size) GlobalHistogramBinarizer(r) else HybridBinarizer(r))?.let { return it }
+            when (round) {
+                0 -> attempt(square, GlobalHistogramBinarizer(part))?.let { return it }
+                // Carré clair sur fond sombre
+                3 -> attempt(square, HybridBinarizer(part.invert()))?.let { return it }
             }
-            // Carré clair sur fond sombre
-            attempt(part.invert()) { HybridBinarizer(it) }?.let { return it }
         }
-        return attempt(whole.invert()) { HybridBinarizer(it) }
+        // Code-barres, ou carré que le repérage a manqué : l'image entière, réduite de moitié sauf une fois par tour
+        return when (round) {
+            0 -> attempt(any, HybridBinarizer(PlanarYUVLuminanceSource(BoxReader.shrink(g, s, s), s / 2, s / 2, 0, 0, s / 2, s / 2, false)))
+            3 -> attempt(any, HybridBinarizer(PlanarYUVLuminanceSource(g, s, s, 0, 0, s, s, false)))
+            else -> null
+        }
     }
 
-    private fun attempt(s: LuminanceSource, by: (LuminanceSource) -> Binarizer): String? = try { reader.decodeWithState(BinaryBitmap(by(s))).text } catch (_: Exception) { null } finally { reader.reset() }
+    private fun attempt(reader: MultiFormatReader, b: Binarizer): String? = try { reader.decodeWithState(BinaryBitmap(b)).text } catch (_: Exception) { null } finally { reader.reset() }
 
     internal class Square(val x: Int, val y: Int, val w: Int, val h: Int) { val size get() = maxOf(w, h) }
 
     companion object {
         /** Tailles essayées pour un carré d'une vingtaine de cases. */
         private val SIZES = listOf(220, 110, 80)
-
-        private fun ByteArray.cut(stride: Int, x: Int, y: Int, w: Int, h: Int) = ByteArray(w * h) { this[(y + it / w) * stride + x + it % w] }
+        /** Nombre d'images pour faire tous les essais. */
+        internal const val ROUNDS = 6
 
         /** Agrandit en adoucissant, ou réduit en faisant la moyenne de chaque zone. */
         internal fun resize(g: ByteArray, w: Int, h: Int, nw: Int, nh: Int): ByteArray = ByteArray(nw * nh) { i ->

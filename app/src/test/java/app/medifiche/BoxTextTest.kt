@@ -67,6 +67,15 @@ class BoxTextTest {
         repeat(8) { val c = v.add(BoxText.parse("Lot Z9999")); assertEquals("", c.cip13) }
     }
 
+    @Test fun readsOnlyWhereSomethingIsWritten() {
+        val w = 800; val h = 600
+        assertFalse(BoxReader.hasWriting(ByteArray(w * h) { -56 }, w, h))
+        // Une table : quelques grands bords et une ombre progressive
+        assertFalse(BoxReader.hasWriting(ByteArray(w * h) { i -> (if (i % w / 160 % 2 == 0) 60 + i / w / 10 else 180).toByte() }, w, h))
+        // Une ligne de lettres de 40 points de haut
+        assertTrue(BoxReader.hasWriting(ByteArray(w * h) { i -> (if (i / w in 280..320 && i % w in 200..600 && i % w / 8 % 2 == 0) 60 else 200).toByte() }, w, h))
+    }
+
     @Test fun inkGetsThicker() {
         val g = ByteArray(49) { -1 }; g[24] = 0
         assertEquals(25, BoxReader.darkest(g, 7, 7).count { it.toInt() == 0 })
