@@ -14,6 +14,9 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -79,13 +82,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.medifiche.data.BoxCode
 import app.medifiche.data.Drug
 import app.medifiche.data.Fmt
+import app.medifiche.data.BoxVotes
 import app.medifiche.data.Gs1
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
+import app.medifiche.labs.BoxReader
+import app.medifiche.labs.SquareReader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -280,8 +280,11 @@ fun ScanScreen(r: Route.Scan) {
     var typed by remember { mutableStateOf("") }
     var torch by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
-    var hint by remember { mutableStateOf("Visez le petit carré noir et blanc de la boîte") }
+    var hint by remember { mutableStateOf("Visez le petit carré noir et blanc, ou les lignes PC, SN, Lot, EXP à côté") }
     val done = remember { AtomicBoolean(false) }
+    // Lu dans les écritures : montré, jamais retenu sans que la personne ait comparé avec la boîte
+    var written by remember { mutableStateOf<BoxCode?>(null) }
+    val drug by load(written?.cip13) { written?.takeIf { it.cip13.isNotEmpty() }?.let { bdpm.byBox(it) } }
 
     LaunchedEffect(Unit) { if (!granted) perm.launch(Manifest.permission.CAMERA) }
     LifecycleResumeEffect(Unit) {
@@ -289,7 +292,7 @@ fun ScanScreen(r: Route.Scan) {
         torch = false // la lampe s'éteint avec l'appareil photo quand on quitte l'appli
         onPauseOrDispose { }
     }
-    LaunchedEffect(granted) { if (granted) { delay(9000); if (!done.get()) hint = "Rapprochez ou éloignez un peu la boîte, avec assez de lumière" } }
+    LaunchedEffect(granted) { if (granted) { delay(9000); if (!done.get()) hint = "Le carré ne se lit pas ? Tenez les lignes PC, Lot et EXP à l'endroit dans le cadre, bien éclairées" } }
 
     fun found(code: BoxCode) {
         if (done.getAndSet(true)) return
@@ -302,17 +305,18 @@ fun ScanScreen(r: Route.Scan) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
-            CameraPreview(onCamera = { camera = it }) { text ->
+            CameraPreview(onCamera = { camera = it }, onWritten = { if (!done.get()) written = it }) { text ->
                 Gs1.parse(text)?.takeIf { !it.isEmpty || it.expiry != null }?.let { code -> found(code) }
             }
             // Cadre de visée
             // Calque à part : « Clear » n'efface que le voile, pas l'image de la caméra
             Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                val s = size.minDimension * 0.62f
-                val tl = Offset((size.width - s) / 2, (size.height - s) / 2.4f)
+                // Assez large pour les lignes écrites à côté du carré, et au centre : là où l'image est lue
+                val s = Size(size.minDimension * 0.86f, size.minDimension * 0.62f)
+                val tl = Offset((size.width - s.width) / 2, (size.height - s.height) / 2)
                 drawRect(Color.Black.copy(alpha = 0.45f))
-                drawRoundRect(Color.Transparent, tl, Size(s, s), CornerRadius(28f), blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
-                drawRoundRect(Color.White, tl, Size(s, s), CornerRadius(28f), style = Stroke(5f))
+                drawRoundRect(Color.Transparent, tl, s, CornerRadius(28f), blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                drawRoundRect(Color.White, tl, s, CornerRadius(28f), style = Stroke(5f))
             }
         } else {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -334,7 +338,20 @@ fun ScanScreen(r: Route.Scan) {
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp)) {
-            Text(hint, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
+            val w = written?.takeIf { !it.isEmpty || r.partial && (it.expiry != null || it.lot.isNotEmpty()) }
+            if (w != null && !manual) {
+                MvCard(color = Palette.colors.card) {
+                    val c = Palette.colors
+                    Text("Lu sur la boîte", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    drug?.let { Text(it.shortName, color = c.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }
+                    listOf("Code (PC)" to w.cip13.ifEmpty { w.gtin }, "Lot" to w.lot, "Péremption" to w.expiry?.let { Fmt.date(it) }.orEmpty()).forEach { (k, v) ->
+                        Text("$k : ${v.ifEmpty { "pas encore lu" }}", color = if (v.isEmpty()) c.textSecondary else c.text, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    Text("Comparez avec la boîte avant de continuer.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(vertical = 6.dp))
+                    PrimaryButton("C'est bien ça", { found(w) })
+                }
+                Spacer(Modifier.height(10.dp))
+            } else Text(hint, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
             if (manual) {
                 MvCard {
                     Field(typed, { typed = it.filter(Char::isDigit) }, "Code CIP (13 ou 7 chiffres sous le code-barres)", number = true)
@@ -350,30 +367,32 @@ fun ScanScreen(r: Route.Scan) {
     }
 }
 
-/** Aperçu caméra + lecture Datamatrix / code-barres (ZXing, sur le téléphone). */
+/** Aperçu caméra + lecture Datamatrix / code-barres (ZXing) et des écritures (Tesseract), sur le téléphone. */
 @Composable
-private fun CameraPreview(onCamera: (Camera) -> Unit, onText: (String) -> Unit) {
+private fun CameraPreview(onCamera: (Camera) -> Unit, onWritten: (BoxCode) -> Unit, onText: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
-    val reader = remember {
-        MultiFormatReader().apply {
-            setHints(mapOf(
-                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.DATA_MATRIX, BarcodeFormat.EAN_13, BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE),
-                DecodeHintType.TRY_HARDER to true,
-            ))
-        }
-    }
+    // Les écritures se lisent à part : bien plus lent, cela ne doit pas retarder le carré
+    val textExecutor = remember { Executors.newSingleThreadExecutor() }
+    val boxReader = remember { BoxReader(context.applicationContext) }
+    val votes = remember { BoxVotes() }
+    val reading = remember { AtomicBoolean(false) }
+    val reader = remember { SquareReader() }
     val main = remember { ContextCompat.getMainExecutor(context) }
-    DisposableEffect(Unit) { onDispose { executor.shutdown(); runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
+    DisposableEffect(Unit) { onDispose { executor.shutdown(); runCatching { textExecutor.execute { boxReader.close() } }; textExecutor.shutdown(); runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
     AndroidView(factory = { ctx ->
         val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
             val provider = future.get()
             val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            var last = 0L
+            val analysis = ImageAnalysis.Builder()
+                // Par défaut 640 × 480 : trop peu pour un petit carré ou des lettres de 2 mm
+                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy(android.util.Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            var last = 0L; var lastText = android.os.SystemClock.elapsedRealtime()
             analysis.setAnalyzer(executor) { img ->
                 try {
                     // 8 lectures par seconde suffisent pour un code tenu devant l'appareil : 4 fois moins de calcul
@@ -387,12 +406,21 @@ private fun CameraPreview(onCamera: (Camera) -> Unit, onText: (String) -> Unit) 
                     val data = ByteArray(rowStride * h)
                     buf.rewind(); buf.get(data, 0, minOf(data.size, buf.remaining()))
                     // Zone centrale (là où l'on vise), plus rapide et plus fiable
-                    val side = (minOf(w, h) * 0.8).toInt()
-                    val src = PlanarYUVLuminanceSource(data, rowStride, h, (w - side) / 2, (h - side) / 2, side, side, false)
-                    val result = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(src))) }.getOrNull()
-                        ?: runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(src.invert()))) }.getOrNull()
-                    reader.reset()
-                    if (result != null) main.execute { onText(result.text) }
+                    val result = reader.read(data, rowStride, w, h, (minOf(w, h) * 0.8).toInt())
+                    if (result != null) main.execute { onText(result) }
+                    else if (t - lastText > 700 && reading.compareAndSet(false, true)) {
+                        lastText = t
+                        val turn = img.imageInfo.rotationDegrees
+                        val short = minOf(w, h)
+                        val cw = short * 7 / 10; val ch = short / 2
+                        runCatching {
+                            val g = BoxReader.upright(data, rowStride, w, h, turn, cw, ch)
+                            textExecutor.execute {
+                                try { val seen = votes.add(boxReader.read(g, cw, ch)); main.execute { onWritten(seen) } }
+                                catch (_: Exception) { } finally { reading.set(false) }
+                            }
+                        }.onFailure { reading.set(false) }
+                    }
                 } finally { img.close() }
             }
             runCatching {

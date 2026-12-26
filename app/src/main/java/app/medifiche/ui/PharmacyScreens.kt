@@ -67,13 +67,13 @@ fun PharmacyScreen(padding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Les médicaments de la maison, pour toute la famille. Scannez chaque boîte : la date de péremption et le lot sont lus dans le code.",
+            Text("Les médicaments de la maison, pour toute la famille. Scannez chaque boîte : la date de péremption et le lot sont lus dans le code carré, ou dans les écritures à côté.",
                 style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
         }
         item {
             TileRow {
                 tile("Scanner une boîte", Icons.Default.QrCodeScanner) {
-                    nav.push(Route.Scan { code ->
+                    nav.push(Route.Scan(partial = true) { code ->
                         val drug = app.bdpm.byBox(code)
                         nav.replace(Route.PharmacyEdit(PharmacyDraft(pharmacyFrom(DrugPick(drug, code, drug?.shortName.orEmpty())))))
                     })

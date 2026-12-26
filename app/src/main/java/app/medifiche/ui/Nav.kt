@@ -63,7 +63,7 @@ sealed interface Route {
     /** Écran à montrer au médecin pendant la consultation (gros caractères). */
     data class ConsultMode(val visitId: Long?, val personId: Long, val days: Int) : Route { override val title = "Mode consultation" }
     class FindDrug(val purpose: PickFor, val onPick: ((DrugPick) -> Unit)?) : Route { override val title = "Trouver un médicament" }
-    class Scan(val onCode: (BoxCode) -> Unit) : Route { override val title = "Scanner une boîte" }
+    class Scan(/** Accepte aussi un lot et une date sans savoir de quel médicament il s'agit. */ val partial: Boolean = false, val onCode: (BoxCode) -> Unit) : Route { override val title = "Scanner une boîte" }
     data class DrugInfo(val cis: String, val code: BoxCode? = null) : Route { override val title = "Médicament" }
     /** Lecture d'une ordonnance en photo ou en PDF ; sans document, l'écran de départ. */
     class Rx(val session: app.medifiche.rx.RxSession?) : Route { override val title = "Lire une ordonnance" }

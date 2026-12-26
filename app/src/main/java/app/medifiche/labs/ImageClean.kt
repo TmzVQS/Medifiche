@@ -14,6 +14,9 @@ object ImageClean {
         eraseLeaders(g, ink, w, h)
     }
 
+    /** Éclairage égalisé seulement : sur une boîte, effacer les suites de points abîmerait les lettres imprimées en pointillés. */
+    fun level(g: ByteArray, w: Int, h: Int) = level(g, BitSet(w * h), w, h)
+
     /** Divise par la clarté moyenne autour de chaque point ; [ink] : points nettement plus sombres que leur voisinage. */
     private fun level(g: ByteArray, ink: BitSet, w: Int, h: Int) {
         val r = (maxOf(w, h) / 60).coerceAtLeast(8)
